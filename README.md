@@ -9,11 +9,12 @@ Extract the ZIP and open PowerShell in the `charm-system` folder. Use **Node.js 
 ```powershell
 node -v
 npm install
-$env:ADMIN_EMAIL = "admin@charm.co.ke"
-$env:ADMIN_PASSWORD = "REPLACE-with-your-own-strong-password"
-$env:CHARM_DEMO_PAYMENTS = "1"
+Copy-Item .env.example .env
+# Edit .env with your local settings before starting.
 npm start
 ```
+
+For local Supabase development, fill in `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env` using the Supabase Dashboard values. Never commit `.env`; only `.env.example` is tracked. Use a unique `ADMIN_PASSWORD` of at least 12 characters. If testing only with local SQLite/demo payments, remove `DATABASE_URL` from `.env` and set `CHARM_DEMO_PAYMENTS=1`.
 
 Open `http://localhost:3000/` for the customer home page. The storefront has separate Home, Shop, About and FAQs pages; the shop is also available at `http://localhost:3000/#/shop`. Admins can open `http://localhost:3000/#/admin` to sign in to the management portal. The credentials you set above are used on the first launch only. The demo database is `data/charm-demo.db`; payment simulation is deliberately enabled only when `CHARM_DEMO_PAYMENTS=1` and not in production. Use different emails for referral testing. In demo mode no money moves. Run `npm test` in a second terminal; tests use independent in-memory databases.
 
@@ -57,6 +58,7 @@ The interface does not itself establish legally reviewed privacy, consumer, retu
   - `SUPABASE_SERVICE_ROLE_KEY`: server-only key used to upload and replace product images. Never expose it in browser code or a `NEXT_PUBLIC_*` variable.
   - `ADMIN_EMAIL` and `ADMIN_PASSWORD`: the initial administrator credentials. The password must be at least 12 characters. The first successful database initialization creates this admin; changing these variables later does not reset an existing password.
   - `SITE_URL`: the deployed HTTPS origin, for example `https://your-shop.example`.
+- For local configuration, copy `.env.example` to `.env` and replace the example values with your Supabase project credentials. Node loads this file when you run `npm start`; Vercel reads its variables from Project Settings instead.
 - Create a **public** Supabase Storage bucket named `product-images` before using admin image uploads. Keep the service-role key only in Vercel environment variables. Product uploads are stored in the bucket so they persist across serverless instances.
 - Vercel sets `NODE_ENV=production`; demo payments remain disabled in production. After adding or changing environment variables, redeploy. The project root should be the repository root and the Framework Preset should be **Other**.
 - The current source was confirmed unavailable for migration. Supabase starts with the built-in eight-product catalogue and a new admin account; the local SQLite demo file is not imported. Local SQLite (`DB_FILE`) is for development/tests only and is ignored by Vercel.
