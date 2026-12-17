@@ -1,6 +1,4 @@
-const crypto = require('node:crypto');
 const { createClient } = require('@supabase/supabase-js');
-const { hashPassword } = require('./auth');
 
 const DEFAULT_SETTINGS = {
   required: 3,
@@ -29,21 +27,14 @@ function open() {
 }
 
 async function initialize(db) {
-  const admins = await db.from('users').select('id').eq('role', 'admin').limit(1);
-  if (admins.error) {
-    throw new Error(`Supabase schema is unavailable: ${admins.error.message}. Run both SQL files in supabase/migrations in order.`);
+  const { error: schemaError } = await db.from('users').select('id').eq('role', 'admin').limit(1);
+  if (schemaError) {
+    throw new Error(`Supabase schema is unavailable: ${schemaError.message}. Run all SQL files in supabase/migrations in order.`);
   }
-  const hasAdmin = admins.data.length > 0;
-  const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD;
-  if (!hasAdmin && (!email || !password || password.length < 12)) {
-    throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before starting.');
-  }
-  const code = `ADM${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const { error } = await db.rpc('bootstrap_app', {
-    p_admin_email: email || 'admin@unconfigured.invalid',
-    p_password_hash: hashPassword(password || crypto.randomBytes(32).toString('hex')),
-    p_referral_code: code,
+    p_admin_email: null,
+    p_password_hash: null,
+    p_referral_code: null,
   });
   if (error) throw new Error(`Supabase bootstrap failed: ${error.message}. Confirm both SQL migrations have been applied.`);
 }
