@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const { createClient } = require('@supabase/supabase-js');
 
 const DEFAULT_SETTINGS = {
@@ -12,22 +13,32 @@ const DEFAULT_SETTINGS = {
 
 function open() {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) {
-    throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required. Set them in .env or Vercel.');
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!url || !serviceKey || !anonKey) {
+    throw new Error('SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY are required. Set them in .env or Vercel.');
   }
   try {
     new URL(url);
   } catch {
     throw new Error('SUPABASE_URL must be the project URL from Supabase Settings > API.');
   }
-  return createClient(url, key, {
+  return createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
 
+function openAuth() {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_ANON_KEY are required for Supabase Auth.');
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+}
+
 async function initialize(db) {
-  const { error: schemaError } = await db.from('users').select('id').eq('role', 'admin').limit(1);
+  const { error: schemaError } = await db.from('users').select('auth_user_id').limit(0);
   if (schemaError) {
     throw new Error(`Supabase schema is unavailable: ${schemaError.message}. Run all SQL files in supabase/migrations in order.`);
   }
@@ -36,7 +47,7 @@ async function initialize(db) {
     p_password_hash: null,
     p_referral_code: null,
   });
-  if (error) throw new Error(`Supabase bootstrap failed: ${error.message}. Confirm both SQL migrations have been applied.`);
+  if (error) throw new Error(`Supabase bootstrap failed: ${error.message}. Confirm all SQL migrations have been applied.`);
 }
 
 function throwIfError(result) {
@@ -86,4 +97,4 @@ async function newReferralCode(db, name) {
   }
 }
 
-module.exports = { DEFAULT_SETTINGS, getSettings, initialize, newReferralCode, open, productSettings, throwIfError };
+module.exports = { DEFAULT_SETTINGS, getSettings, initialize, newReferralCode, open, openAuth, productSettings, throwIfError };

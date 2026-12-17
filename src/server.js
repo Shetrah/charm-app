@@ -1,11 +1,9 @@
 const express = require('./http');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const db0 = require('./supabase-db');
 const auth = require('./supabase-auth');
 const shop = require('./supabase-shop');
 const storage = require('./supabase-storage');
-const { verifyPassword, hashPassword } = require('./auth');
 const { sendReferralInvite } = require('./mailer');
 
 const RULE_ERRORS = new Set([
@@ -47,16 +45,32 @@ async function createApp() {
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
   const cookieOpts = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' };
-  const tokenOf = req => (req.headers.cookie || '').split(';').map(value => value.trim())
-    .find(value => value.startsWith('sid='))?.slice(4);
+  const cookieOf = (req, name) => (req.headers.cookie || '').split(';').map(value => value.trim())
+    .find(value => value.startsWith(`${name}=`))?.slice(name.length + 1);
+  const tokenOf = req => cookieOf(req, 'sid');
+  const refreshTokenOf = req => cookieOf(req, 'srefresh');
+  const setSessionCookies = (res, session) => {
+    const expiresIn = Math.max(1, Number(session.expires_in) || 3600);
+    res.cookie('sid', session.access_token, { ...cookieOpts, maxAge: expiresIn * 1000 });
+    res.cookie('srefresh', session.refresh_token, { ...cookieOpts, maxAge: auth.SESSION_DAYS * 864e5 });
+  };
+  const clearSessionCookies = res => {
+    res.clearCookie('sid', cookieOpts);
+    res.clearCookie('srefresh', cookieOpts);
+  };
   const langOf = req => shop.LANGS.includes(req.query.lang) ? req.query.lang : 'en';
-  const currentUser = req => auth.userFromToken(db, tokenOf(req));
+  const currentUser = async (req, res) => {
+    const result = await auth.userFromToken(db, tokenOf(req), refreshTokenOf(req));
+    if (result.session) setSessionCookies(res, result.session);
+    if (!result.user && (tokenOf(req) || refreshTokenOf(req))) clearSessionCookies(res);
+    return result.user;
+  };
   const requireUser = async (req, res, next) => {
-    req.user = await currentUser(req);
+    req.user = await currentUser(req, res);
     return req.user ? next() : res.status(401).json({ error: 'not_signed_in' });
   };
   const requireAdmin = async (req, res, next) => {
-    req.user = await currentUser(req);
+    req.user = await currentUser(req, res);
     return req.user?.role === 'admin' ? next() : res.status(403).json({ error: 'forbidden' });
   };
   const handle = fn => async (req, res) => {
@@ -65,7 +79,8 @@ async function createApp() {
     } catch (originalError) {
       const error = ruleError(originalError);
       if (error instanceof RuleError || error.code === 'invalid_input') {
-        return res.status(409).json({ error: error.code || error.message });
+        const status = error.code === 'bad_credentials' ? 401 : error.code === 'invalid_input' ? 400 : 409;
+        return res.status(status).json({ error: error.code || error.message });
       }
       console.error(error);
       res.status(500).json({ error: 'server_error' });
@@ -100,44 +115,38 @@ async function createApp() {
       return res.status(400).json({ error: 'invalid_input' });
     }
     const code = await db0.newReferralCode(db, name);
-    const sessionToken = crypto.randomBytes(32).toString('base64url');
-    const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
-    const result = await db.rpc('register_customer', {
-      p_name: name.trim(),
-      p_email: email.toLowerCase().trim(),
-      p_phone: phone || null,
-      p_password_hash: hashPassword(password),
-      p_lang: shop.LANGS.includes(lang) ? lang : 'en',
-      p_referral_code: code,
-      p_referred_by_code: ref ? String(ref).trim().toUpperCase() : null,
-      p_session_hash: sha256(sessionToken),
-      p_session_expires: Date.now() + auth.SESSION_DAYS * 864e5,
+    const result = await auth.registerCustomer(db, {
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
+      password,
+      phone: phone || null,
+      lang: shop.LANGS.includes(lang) ? lang : 'en',
+      referralCode: code,
+      referredByCode: ref ? String(ref).trim().toUpperCase() : null,
     });
-    const user = checkDb(result);
-    res.cookie('sid', sessionToken, { ...cookieOpts, maxAge: auth.SESSION_DAYS * 864e5 });
-    res.status(201).json({ user: publicUser(user), referredByApplied: !!user.referred_by });
+    setSessionCookies(res, result.session);
+    res.status(201).json({ user: publicUser(result.user), referredByApplied: !!result.user.referred_by });
   }));
 
   app.post('/api/auth/login', handle(async (req, res) => {
     const { email = '', password = '' } = req.body || {};
-    if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 128) {
+    if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 ||
+        !/^\S+@\S+\.\S+$/.test(email.trim()) || password.length > 128) {
       throw new RuleError('invalid_input');
     }
-    const result = await db.from('users').select('*').eq('email', email.toLowerCase().trim()).maybeSingle();
-    const user = checkDb(result);
-    if (!user || !verifyPassword(password, user.password_hash)) return res.status(401).json({ error: 'bad_credentials' });
-    res.cookie('sid', await auth.createSession(db, user.id), { ...cookieOpts, maxAge: auth.SESSION_DAYS * 864e5 });
-    res.json({ user: publicUser(user) });
+    const result = await auth.signIn(db, email.toLowerCase().trim(), password);
+    setSessionCookies(res, result.session);
+    res.json({ user: publicUser(result.user) });
   }));
 
   app.post('/api/auth/logout', handle(async (req, res) => {
-    await auth.destroySession(db, tokenOf(req));
-    res.clearCookie('sid', cookieOpts);
+    await auth.destroySession(db, tokenOf(req), refreshTokenOf(req));
+    clearSessionCookies(res);
     res.json({ ok: true });
   }));
 
   app.get('/api/me', handle(async (req, res) => {
-    const user = await currentUser(req);
+    const user = await currentUser(req, res);
     res.json({ user: user ? publicUser(user) : null });
   }));
 

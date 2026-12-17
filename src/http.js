@@ -10,7 +10,7 @@ function express(){
   let url;try{url=new URL(req.url,'http://localhost');}catch{return res.writeHead(400).end();}
   req.query=Object.fromEntries(url.searchParams);req.params={};req.ip=req.socket?.remoteAddress||req.headers['x-forwarded-for']||'unknown';
   res.status=n=>{res.statusCode=n;return res;};res.json=x=>{if(!res.writableEnded){res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify(x));}return res;};
-  res.cookie=(k,v,o)=>{res.setHeader('Set-Cookie',`${k}=${v}; Path=/; HttpOnly; SameSite=Lax${o.secure?'; Secure':''}; Max-Age=${Math.floor((o.maxAge||0)/1000)}`);return res;};
+  res.cookie=(k,v,o)=>{const cookie=`${k}=${v}; Path=/; HttpOnly; SameSite=Lax${o.secure?'; Secure':''}; Max-Age=${Math.floor((o.maxAge||0)/1000)}`;const current=res.getHeader('Set-Cookie');res.setHeader('Set-Cookie',current===undefined?cookie:[...(Array.isArray(current)?current:[current]),cookie]);return res;};
   res.clearCookie=(k,o)=>res.cookie(k,'',{...o,maxAge:0});
   res.sendFile=file=>{try{const b=fs.readFileSync(file);res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(b);}catch{res.status(404).json({error:'not_found'});}};
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Cache-Control','no-store');
