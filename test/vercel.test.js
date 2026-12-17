@@ -1,32 +1,15 @@
-process.env.NODE_ENV = 'test';
-process.env.DB_FILE = ':memory:';
-process.env.ADMIN_EMAIL = 'admin@vercel.test';
-process.env.ADMIN_PASSWORD = 'vercel-test-password';
-delete process.env.DATABASE_URL;
-
-const http = require('node:http');
-const { test, before, after } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const handler = require('../api');
+const { rewriteRequest } = require('../api');
 
-let server;
-let base;
-
-before(async () => {
-  server = http.createServer((req, res) => handler(req, res));
-  server.listen(0);
-  await new Promise(resolve => server.once('listening', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+test('Vercel rewrite preserves the API route and unrelated query parameters', () => {
+  const req = { url: '/api/index?route=products&lang=sw' };
+  rewriteRequest(req);
+  assert.equal(req.url, '/api/products?lang=sw');
 });
 
-after(async () => {
-  await new Promise(resolve => server.close(resolve));
-});
-
-test('Vercel rewrite preserves the API route and query parameters', async () => {
-  const response = await fetch(`${base}/api/index?route=products&lang=sw`);
-  const data = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(data.products.length, 8);
-  assert.equal(data.products[0].name, 'Gel ya Kuoga');
+test('Vercel rewrite leaves requests without a route parameter unchanged', () => {
+  const req = { url: '/api/index?lang=sw' };
+  rewriteRequest(req);
+  assert.equal(req.url, '/api/index?lang=sw');
 });

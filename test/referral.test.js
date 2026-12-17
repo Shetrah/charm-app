@@ -1,7 +1,7 @@
 process.env.NODE_ENV = 'test'; process.env.CHARM_DEMO_PAYMENTS='1'; // disables rate limits so many accounts can be created
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { createApp } = require('../src/server');
+const { createApp } = require('../src/sqlite-test-server');
 
 let server, base, db; let seq=0;
 const ADMIN = { email: 'admin@test.local', password: 'admin-test-pass' };

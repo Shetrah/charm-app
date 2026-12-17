@@ -2,16 +2,20 @@ const { createApp } = require('../src/server');
 
 let appPromise;
 
+function rewriteRequest(req) {
+  const url = new URL(req.url, 'http://localhost');
+  const route = url.searchParams.get('route');
+  if (route !== null) {
+    url.searchParams.delete('route');
+    req.url = `/api/${route}${url.search ? url.search : ''}`;
+  }
+}
+
 module.exports = async function handler(req, res) {
   try {
     appPromise ||= createApp();
     const { app } = await appPromise;
-    const url = new URL(req.url, 'http://localhost');
-    const route = url.searchParams.get('route');
-    if (route !== null) {
-      url.searchParams.delete('route');
-      req.url = `/api/${route}${url.search ? url.search : ''}`;
-    }
+    rewriteRequest(req);
     return app.handle(req, res);
   } catch (error) {
     console.error('Vercel app initialization failed', error);
@@ -24,3 +28,4 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports.config = { api: { bodyParser: false } };
+module.exports.rewriteRequest = rewriteRequest;

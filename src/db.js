@@ -1,38 +1,12 @@
 const Database = require('./sqlite');
 const crypto = require('crypto');
-const path = require('path');
 const { hashPassword } = require('./auth');
 
 async function open(file) {
-  if (!file && process.env.DATABASE_URL) {
-    const { PostgresDatabase } = require('./postgres');
-    const db = await PostgresDatabase.open(process.env.DATABASE_URL);
-    try {
-      await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-        version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-      )`);
-      const migration = require('fs').readFileSync(
-        path.join(__dirname, '..', 'supabase', 'migrations', '001_initial_schema.sql'),
-        'utf8',
-      );
-      await db.transaction(async () => {
-        await db.exec('SELECT pg_advisory_xact_lock(752341902)');
-        const applied = await db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get('001_initial_schema');
-        if (!applied) {
-          await db.exec(migration);
-          await db.prepare('INSERT INTO schema_migrations(version) VALUES (?)').run('001_initial_schema');
-        }
-      })();
-      return db;
-    } catch (error) {
-      await db.close();
-      throw error;
-    }
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('The SQLite database adapter is test-only; configure Supabase for application runtime.');
   }
-  if (!file && process.env.NODE_ENV === 'production') {
-    throw new Error('DATABASE_URL is required in production');
-  }
-  file = file || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'charm.db');
+  file = file || ':memory:';
   const fs = require('fs');
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
@@ -206,7 +180,6 @@ async function seed(db) {
   const insV = db.prepare(`INSERT INTO variants (product_id, label_en, label_sw, label_zh, price_kes, stock)
                            VALUES (?, ?, ?, ?, ?, ?)`);
   const initialize = db.transaction(async () => {
-    if (db.isPostgres) await db.exec('SELECT pg_advisory_xact_lock(752341903)');
     const hasProducts = (await db.prepare('SELECT COUNT(*) AS n FROM products').get()).n > 0;
     if (!hasProducts) {
       for (const p of products) {
