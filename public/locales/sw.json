@@ -134,6 +134,8 @@
   "auth.email": "Barua pepe",
   "auth.phone": "Simu (si lazima)",
   "auth.password": "Nenosiri (herufi 8+)",
+  "auth.showPassword": "Onyesha nenosiri",
+  "auth.hidePassword": "Ficha nenosiri",
   "auth.refCode": "Msimbo wa rufaa (si lazima)",
   "auth.submit": "Endelea",
   "auth.toRegister": "Mgeni? Fungua akaunti",

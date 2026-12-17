@@ -134,6 +134,8 @@
   "auth.email": "邮箱",
   "auth.phone": "电话（可选）",
   "auth.password": "密码（至少 8 位）",
+  "auth.showPassword": "显示密码",
+  "auth.hidePassword": "隐藏密码",
   "auth.refCode": "推荐码（可选）",
   "auth.submit": "继续",
   "auth.toRegister": "新用户？去注册",

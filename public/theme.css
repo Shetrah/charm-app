@@ -301,6 +301,11 @@ label { display: grid; min-width: 0; gap: 6px; color: var(--muted); font-size: 1
 label.chk { display: flex; align-items: center; gap: 9px; color: var(--fg); font-size: 14px; }
 label.chk input { flex: 0 0 auto; }
 .form { display: grid; gap: 14px; }
+.password-control { position: relative; display: block; min-width: 0; }
+.password-control input { padding-inline-end: 48px; }
+.password-toggle { position: absolute; top: 50%; inset-inline-end: 6px; display: grid; width: 36px; min-height: 36px; height: 36px; place-items: center; padding: 0; transform: translateY(-50%); border: 0; background: transparent; color: var(--muted); box-shadow: none; }
+.password-toggle:hover { background: var(--teal-soft); color: var(--brand); }
+.password-toggle:focus-visible { outline: 3px solid rgb(0 169 159 / 25%); outline-offset: 1px; }
 .auth {
   position: relative;
   isolation: isolate;

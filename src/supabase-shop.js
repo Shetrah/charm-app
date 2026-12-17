@@ -33,6 +33,18 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
       imageUrl: product.image_url,
       name: pick(lang, 'name', product),
       description: pick(lang, 'desc', product),
+      ...(includeInactive ? {
+        names: {
+          en: product.name_en,
+          sw: product.name_sw,
+          zh: product.name_zh,
+        },
+        descriptions: {
+          en: product.desc_en,
+          sw: product.desc_sw,
+          zh: product.desc_zh,
+        },
+      } : {}),
       promoPct: pct,
       variants: variantRows.filter(variant => variant.product_id === product.id).map(variant => ({
         id: variant.id,

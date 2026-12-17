@@ -61,7 +61,7 @@ The interface does not itself establish legally reviewed privacy, consumer, retu
 ## Vercel + Supabase deployment
 
 - Vercel serves `public/` as static output and rewrites `/api/*` to the Node.js function at `api/index.js`. The function uses the official `@supabase/supabase-js` SDK and transactional PostgreSQL RPC functions; it does not use a direct PostgreSQL driver.
-- Before deploying, open the Supabase Dashboard > SQL Editor and run `supabase/migrations/001_initial_schema.sql`, followed by `supabase/migrations/002_supabase_client_rpcs.sql` and `supabase/migrations/003_database_managed_admin.sql`. These are SQL files; do not paste JavaScript files into the SQL Editor. The app does not apply schema changes automatically. The RPC migrations include atomic checkout, reward claims, payment verification, administration operations and database-managed admin provisioning.
+- Before deploying, open the Supabase Dashboard > SQL Editor and run `supabase/migrations/001_initial_schema.sql`, followed by `supabase/migrations/002_supabase_client_rpcs.sql`, `supabase/migrations/003_database_managed_admin.sql` and `supabase/migrations/004_admin_product_translations.sql`. These are SQL files; do not paste JavaScript files into the SQL Editor. The app does not apply schema changes automatically. The RPC migrations include atomic checkout, reward claims, payment verification, administration operations and database-managed admin provisioning.
 - In Vercel Project Settings, configure these variables for each environment you deploy:
   - `SUPABASE_URL`: the project URL from Supabase Dashboard > Project Settings > API.
   - `SUPABASE_SERVICE_ROLE_KEY`: the server-only key from the same page. Never expose it in browser code or a `NEXT_PUBLIC_*` variable.
@@ -76,5 +76,5 @@ The interface does not itself establish legally reviewed privacy, consumer, retu
 
 ## Verification
 
-`npm test`: 24 automated tests pass, covering the SQLite-only test harness, customer registration, admin authorization, reward eligibility and caps, stock, idempotency, payment verification, cancellation, fulfillment, scheduled promotions, invitations, Supabase Storage SDK behavior and Vercel route rewriting. `npm run check` validates JavaScript syntax. Browser smoke testing verified the carousel and featured products, variant selection in add-to-cart, admin sign-in, product creation/search, simulator layout and responsive widths from 375 to 1280 pixels without horizontal overflow. No live transaction or email delivery was tested.
+`npm test`: 25 automated tests pass, covering the SQLite-only test harness, customer registration, admin authorization, reward eligibility and caps, stock, idempotency, payment verification, cancellation, fulfillment, scheduled promotions, invitations, Supabase Storage SDK behavior and Vercel route rewriting. `npm run check` validates JavaScript syntax. Browser smoke testing verified the carousel and featured products, variant selection in add-to-cart, admin sign-in, product creation/search, simulator layout and responsive widths from 375 to 1280 pixels without horizontal overflow. No live transaction or email delivery was tested.
 # charm-app

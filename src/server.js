@@ -296,11 +296,16 @@ async function createApp() {
     if (!Number.isInteger(id) || !Array.isArray(body.variants || [])) throw new RuleError('invalid_input');
     if (body.imageUrl !== undefined && (typeof body.imageUrl !== 'string' || body.imageUrl.length > 1000 ||
         (body.imageUrl && !/^https:\/\//i.test(body.imageUrl)))) throw new RuleError('invalid_input');
-    if (body.name !== undefined || body.description !== undefined || body.category !== undefined) {
-      if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100 ||
-          typeof body.description !== 'string' || body.description.length > 2000 ||
-          !['personal', 'household', 'automotive', 'other'].includes(body.category)) throw new RuleError('invalid_input');
+    const languageCodes = ['en', 'sw', 'zh'];
+    if (body.names !== undefined && (!body.names || languageCodes.some(language =>
+      typeof body.names[language] !== 'string' || !body.names[language].trim() || body.names[language].length > 100))) {
+      throw new RuleError('invalid_input');
     }
+    if (body.descriptions !== undefined && (!body.descriptions || languageCodes.some(language =>
+      typeof body.descriptions[language] !== 'string' || body.descriptions[language].length > 2000))) throw new RuleError('invalid_input');
+    if (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100)) throw new RuleError('invalid_input');
+    if (body.description !== undefined && (typeof body.description !== 'string' || body.description.length > 2000)) throw new RuleError('invalid_input');
+    if (body.category !== undefined && !['personal', 'household', 'automotive', 'other'].includes(body.category)) throw new RuleError('invalid_input');
     for (const variant of body.variants || []) {
       if (!Number.isInteger(variant.priceKes) || variant.priceKes < 1 ||
           !Number.isInteger(variant.stock) || variant.stock < 0) throw new RuleError('invalid_input');

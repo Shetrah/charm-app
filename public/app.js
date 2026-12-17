@@ -17,6 +17,8 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a13.8 13.8 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 2.1-.2"/>',
   box: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/>',
   upload: '<path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
@@ -456,7 +458,8 @@ function authView(mode) {
       ${reg ? `<label>${t('auth.name')}<input name="name" required autocomplete="name"></label>
         <label>${t('auth.phone')}<input name="phone" type="tel" autocomplete="tel"></label>` : ''}
       <label>${t('auth.email')}<input name="email" type="email" required autocomplete="email"></label>
-      <label>${t('auth.password')}<input name="password" type="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+      <label for="${reg ? 'register' : 'login'}-password">${t('auth.password')}</label>
+      <span class="password-control"><input id="${reg ? 'register' : 'login'}-password" name="password" type="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}"><button type="button" class="password-toggle" data-act="togglePassword" aria-label="${t('auth.showPassword')}" aria-pressed="false">${icon('eye', 19)}</button></span>
       ${reg ? `<label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocapitalize="characters"></label>` : ''}
       <button class="primary block">${t('auth.submit')}</button>
     </form>
@@ -467,7 +470,8 @@ function adminLoginView() {
   return `<div class="auth box"><span class="chip">${t('nav.admin')}</span><h2>${t('admin.login')}</h2><p class="muted">${t('admin.loginHint')}</p>
     <form class="form" data-form="adminLogin">
       <label>${t('auth.email')}<input name="email" type="email" required></label>
-      <label>${t('auth.password')}<input name="password" type="password" required></label>
+      <label for="admin-password">${t('auth.password')}</label>
+      <span class="password-control"><input id="admin-password" name="password" type="password" required autocomplete="current-password"><button type="button" class="password-toggle" data-act="togglePassword" aria-label="${t('auth.showPassword')}" aria-pressed="false">${icon('eye', 19)}</button></span>
       <button class="primary block">${t('auth.submit')}</button>
     </form><a class="auth-link" href="#/home">${t('nav.home')}</a></div>`;
 }
@@ -614,9 +618,13 @@ async function adminProducts() {
           <small>${t('admin.imageHint')}</small>
         </div>
         <div class="product-edit-fields">
-          <label>${t('auth.name')}<input name="name" value="${esc(p.name)}" required maxlength="100"></label>
+          <label>${t('auth.name')} · EN<input name="name-en" value="${esc(p.names.en)}" required maxlength="100"></label>
+          <label>${t('auth.name')} · SW<input name="name-sw" value="${esc(p.names.sw)}" required maxlength="100"></label>
+          <label>${t('auth.name')} · ZH<input name="name-zh" value="${esc(p.names.zh)}" required maxlength="100"></label>
           <label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}" ${p.category===c?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label>
-          <label class="product-description-field">${t('admin.description')}<textarea name="description" maxlength="2000">${esc(p.description)}</textarea></label>
+          <label class="product-description-field">${t('admin.description')} · EN<textarea name="description-en" maxlength="2000">${esc(p.descriptions.en)}</textarea></label>
+          <label class="product-description-field">${t('admin.description')} · SW<textarea name="description-sw" maxlength="2000">${esc(p.descriptions.sw)}</textarea></label>
+          <label class="product-description-field">${t('admin.description')} · ZH<textarea name="description-zh" maxlength="2000">${esc(p.descriptions.zh)}</textarea></label>
         </div>
         <div class="product-variants"><div class="product-section-heading"><h4>${t('admin.variants')}</h4><small>${t('admin.priceAndStock')}</small></div>
           ${p.variants.map(v => `<div class="variant-editor"><strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label><label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label></div>`).join('')}
@@ -681,6 +689,15 @@ const ACTIONS = {
     checkoutKey=null;saveCart(); render();
   },
   rm(id) { state.cart = state.cart.filter(c => c.variantId !== +id); checkoutKey=null;saveCart(); render(); },
+  togglePassword(_, el) {
+    const input = el.closest('.password-control')?.querySelector('input');
+    if (!input) return;
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    el.innerHTML = icon(visible ? 'eyeOff' : 'eye', 19);
+    el.setAttribute('aria-label', t(visible ? 'auth.hidePassword' : 'auth.showPassword'));
+    el.setAttribute('aria-pressed', String(visible));
+  },
   copy(_, el) {
     navigator.clipboard?.writeText(el.dataset.text).then(() => toast(t('acc.copied') + ' ✓'), () => toast(el.dataset.text));
   },
@@ -775,8 +792,17 @@ const FORMS = {
     });
     try {
       await api('PUT', `/api/admin/products/${id}`, {
-        active: f.active.checked, variants, name: f.elements.namedItem('name').value,
-        description: f.elements.namedItem('description').value,
+        active: f.active.checked, variants,
+        names: {
+          en: f.elements.namedItem('name-en').value,
+          sw: f.elements.namedItem('name-sw').value,
+          zh: f.elements.namedItem('name-zh').value,
+        },
+        descriptions: {
+          en: f.elements.namedItem('description-en').value,
+          sw: f.elements.namedItem('description-sw').value,
+          zh: f.elements.namedItem('description-zh').value,
+        },
         category: f.category.value, ...(imageFile ? {} : { imageUrl: f.imageUrl.value }),
       });
       if (imageFile) await api('PUT', `/api/admin/products/${id}/image`, imageFile);

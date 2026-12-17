@@ -134,6 +134,8 @@
   "auth.email": "Email",
   "auth.phone": "Phone (optional)",
   "auth.password": "Password (8+ characters)",
+  "auth.showPassword": "Show password",
+  "auth.hidePassword": "Hide password",
   "auth.refCode": "Referral code (optional)",
   "auth.submit": "Continue",
   "auth.toRegister": "New here? Create an account",
