@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 520" fill="none">
+  <defs>
+    <linearGradient id="backdrop" x1="30" y1="40" x2="700" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DDF8F0"/>
+      <stop offset="1" stop-color="#B9D9F4"/>
+    </linearGradient>
+    <linearGradient id="bottle" x1="240" y1="150" x2="410" y2="440" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#20C8B2"/>
+      <stop offset="1" stop-color="#078B85"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="410" y1="185" x2="545" y2="430" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9D8AF2"/>
+      <stop offset="1" stop-color="#5B42C5"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="520" rx="32" fill="url(#backdrop)"/>
+  <circle cx="570" cy="96" r="118" fill="#fff" fill-opacity=".4"/>
+  <circle cx="90" cy="410" r="100" fill="#fff" fill-opacity=".3"/>
+  <path d="M66 421c55-47 99-47 153 0M87 438c34-32 62-34 96-3" stroke="#55A890" stroke-width="8" stroke-linecap="round" opacity=".55"/>
+  <path d="M76 426c4-48 21-74 55-88-2 38-17 68-55 88ZM127 421c7-41 27-66 59-75-7 36-25 61-59 75Z" fill="#55A890" opacity=".72"/>
+  <ellipse cx="372" cy="444" rx="240" ry="33" fill="#32556A" fill-opacity=".13"/>
+  <path d="M224 432V196a20 20 0 0 1 20-20h116a20 20 0 0 1 20 20v236a26 26 0 0 1-26 26H250a26 26 0 0 1-26-26Z" fill="url(#bottle)"/>
+  <path d="M265 175v-43h76v43M281 132V91h46v41" fill="#F6FFFC"/>
+  <path d="M282 91h45V77h-45z" fill="#3212A2"/>
+  <rect x="244" y="270" width="116" height="92" rx="15" fill="#fff" fill-opacity=".93"/>
+  <path d="M273 303h57M273 322h42M273 341h31" stroke="#3212A2" stroke-width="7" stroke-linecap="round" opacity=".72"/>
+  <path d="M394 429V227a18 18 0 0 1 18-18h95a18 18 0 0 1 18 18v202a27 27 0 0 1-27 27h-77a27 27 0 0 1-27-27Z" fill="url(#glass)"/>
+  <path d="M420 209v-43h77v43M438 166v-29h41v29" fill="#fff"/>
+  <path d="M438 137h41v-13h-41z" fill="#00A99F"/>
+  <rect x="413" y="284" width="94" height="75" rx="14" fill="#fff" fill-opacity=".92"/>
+  <path d="M436 310h48M436 328h38M436 345h26" stroke="#3212A2" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+  <path d="M543 390c23-40 56-46 97-36-14 40-48 57-97 36Z" fill="#67BD83" opacity=".8"/>
+  <path d="M555 390c26-20 47-29 75-34" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".78"/>
+</svg>

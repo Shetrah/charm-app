@@ -1,0 +1,872 @@
+/* Charm storefront and admin. Vanilla JS, no build step. */
+(() => {
+const LOCALE_TAG = { en: 'en-KE', sw: 'sw-KE', zh: 'zh-CN' };
+const ICONS = {
+  store: '<path d="M3 10h18l-1.5-6h-15L3 10Z"/><path d="M5 10v10h14V10M9 20v-6h6v6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/>',
+  cart: '<path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.9a2 2 0 0 0 1.9-1.5L22 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 1.8Z"/>',
+  bottle: '<path d="M9 3h6v3l2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V8l2-2V3Z"/><path d="M9 6h6M7 11h10M11 3V2h2v1"/>',
+  droplet: '<path d="M12 2.5S5 10 5 14.5a7 7 0 0 0 14 0C19 10 12 2.5 12 2.5Z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
+  car: '<path d="m5 11 1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11l2 2v5h-2v-2H5v2H3v-5l2-2Z"/><path d="M5 11h14M7 14h.01M17 14h.01"/>',
+  sparkle: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15ZM5 3l.7 1.3L7 5l-1.3.7L5 7l-.7-1.3L3 5l1.3-.7L5 3Z"/>',
+  shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+  gift: '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 7v14"/><path d="M12 7H8.5a2.5 2.5 0 1 1 2.5-2.5V7ZM12 7h3.5A2.5 2.5 0 1 0 13 4.5V7Z"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  box: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  arrowRight: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
+  home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1V10Z"/>',
+  grid: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V4h9l8.6 8.6a.6.6 0 0 1 0 .8Z"/><circle cx="7.5" cy="8" r="1"/>',
+  receipt: '<path d="M5 3 7 4.5 9 3l2 1.5L13 3l2 1.5L17 3l2 1.5V21l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L7 21l-2-1.5V3Z"/><path d="M9 9h6M9 13h6M9 17h3"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1H3ZM16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1h-3"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.3 1.7c-1.1 1.1-1.9 1.4-1.9 3M12 17.5h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  logout: '<path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/>',
+  shieldLock: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M10 10V8a2 2 0 0 1 4 0v2"/>',
+};
+const icon = (name, size = 20) => `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.box}</svg>`;
+const productIcon = product => ({
+  'shower-gel': 'bottle', shampoo: 'bottle', handwash: 'bottle',
+  laundry: 'droplet', dishwash: 'droplet', interior: 'car', 'tire-wax': 'car', windshield: 'car',
+}[product.slug] || 'box');
+const validProductImage = file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 5 * 1024 * 1024;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- i18n ----------
+const I18N = {};
+let search='', category='all', checkoutKey=null, claimKeys={};
+let heroIndex = 0, heroTimer = null, adminProductQuery = '';
+const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let lang = localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
+if (!['en', 'sw', 'zh'].includes(lang)) lang = 'en';
+const t = (key, vars = {}) => {
+  let s = (I18N[lang] && I18N[lang][key]) ?? (I18N.en && I18N.en[key]) ?? key;
+  for (const k in vars) s = s.replace(`{${k}}`, vars[k]);
+  return s;
+};
+async function loadLang(l) {
+  if (!I18N[l]) I18N[l] = await (await fetch(`/locales/${l}.json`)).json();
+}
+const money = n => `${t('common.currency')} ${Number(n || 0).toLocaleString(LOCALE_TAG[lang])}`;
+const when = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString(LOCALE_TAG[lang], { dateStyle: 'medium', timeStyle: 'short' });
+
+// ---------- state ----------
+let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
+const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart };
+let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('charm_ref') || '';
+if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
+const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
+const saveCart = () => localStorage.setItem('charm_cart', JSON.stringify(state.cart));
+
+// ---------- api ----------
+async function api(method, path, body) {
+  let res;
+  const isBlob = typeof Blob !== 'undefined' && body instanceof Blob;
+  try {
+    res = await fetch(path, {
+      method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': isBlob ? body.type : 'application/json' } : {},
+      body: body ? (isBlob ? body : JSON.stringify(body)) : undefined,
+    });
+  } catch { throw new Error('err.network'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('err.' + (data.error || 'server_error'));
+  return data;
+}
+
+// ---------- toast ----------
+let toastTimer;
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', 2800);
+}
+const fail = e => toast(t(e.message || 'err.server_error'), true);
+
+// ---------- shell ----------
+function renderChrome() {
+  const u = state.user, n = state.cart.reduce((a, c) => a + c.qty, 0);
+  const route = currentRoute().name;
+  const isAdmin = route === 'admin' && u?.role === 'admin';
+  document.body.classList.toggle('admin-mode', isAdmin);
+  const links = [
+    ['home', '#/home', t('nav.home'), 'home'],
+    ['shop', '#/shop', t('nav.shop'), 'store'],
+    ['cart', '#/cart', `${t('nav.cart')}${n ? ` (${n})` : ''}`, 'cart'],
+    ['account', u ? '#/account' : '#/login', u ? t('nav.account') : t('nav.login'), 'user'],
+    ['about', '#/about', t('nav.about'), 'info'],
+    ['faq', '#/faq', t('nav.faq'), 'help'],
+  ];
+  const primaryLinks = links.filter(([key]) => ['home', 'shop', 'cart', 'account'].includes(key));
+  const nav = document.getElementById('nav');
+  nav.hidden = isAdmin;
+  nav.innerHTML = isAdmin ? '' : links.map(([k, href, label, iconName]) =>
+    `<a href="${href}" class="${route === k ? 'on' : ''}">${icon(iconName, 17)}<span>${esc(label)}</span></a>`).join('');
+  document.getElementById('tabbar').innerHTML = isAdmin ? '' : primaryLinks.map(([k, href, label, iconName]) =>
+    `<a href="${href}" class="${route === k ? 'on' : ''}"><span class="i">${icon(iconName, 19)}</span>${esc(label.replace(/ \(\d+\)$/, ''))}</a>`).join('');
+  document.getElementById('lang').value = lang;
+  document.documentElement.lang = lang;
+  document.title = `Charm 魅力 · ${t('nav.' + route) || ''}`.trim();
+}
+
+function currentRoute() {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  return { name: path || 'home', params: new URLSearchParams(query) };
+}
+
+// ---------- render ----------
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
+  const route = currentRoute();
+  const app = document.getElementById('app');
+  const footer = document.getElementById('site-footer');
+  if (route.name !== 'home') stopHeroCarousel();
+  if (route.name === 'admin' && !(state.user?.role === 'admin')) {
+    renderChrome();
+    app.innerHTML = adminLoginView();
+    footer.innerHTML = '';
+    return;
+  }
+  if (route.name === 'account' && !state.user) { location.hash = '#/login'; return; }
+  if (route.name === 'account' && state.user?.role === 'admin') { location.hash = '#/admin'; return; }
+  if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
+  try {
+    if (['home', 'shop', 'cart', 'account'].includes(route.name)) await loadProducts();
+  } catch (e) {
+    renderChrome();
+    app.innerHTML = `<div class="empty">${icon('box', 42)}<p>${esc(t(e.message))}</p></div>`;
+    footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
+    return;
+  }
+  if (route.name === 'shop' && ['all', 'personal', 'household', 'automotive', 'other'].includes(route.params.get('category'))) {
+    category = route.params.get('category');
+  }
+  renderChrome();
+  let html;
+  if (route.name === 'home') html = homeView();
+  if (route.name === 'shop') html = shopView();
+  else if (route.name === 'cart') html = cartView();
+  else if (route.name === 'account') html = await accountView();
+  else if (route.name === 'login') html = authView(route.params.get('mode') || 'login');
+  else if (route.name === 'about') html = aboutView();
+  else if (route.name === 'faq') html = faqView();
+  else if (route.name === 'admin') html = await adminView(route.params.get('tab') || 'overview');
+  else if (route.name !== 'home') html = homeView();
+  if (seq === renderSeq) {
+    const commit = () => {
+      app.dataset.route = route.name;
+      app.innerHTML = html;
+      footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
+      const simulator = app.querySelector('[data-simulator]');
+      if (simulator) updateRewardSimulator(simulator);
+      if (route.name === 'home') startHeroCarousel();
+    };
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.startViewTransition && !reduceMotion) {
+      document.startViewTransition(commit);
+    } else {
+      app.classList.remove('route-enter');
+      commit();
+      if (!reduceMotion) {
+        requestAnimationFrame(() => {
+          const finishTransition = event => {
+            if (event.target !== app) return;
+            app.classList.remove('route-enter');
+            app.removeEventListener('animationend', finishTransition);
+          };
+          app.addEventListener('animationend', finishTransition);
+          app.classList.add('route-enter');
+        });
+      }
+    }
+  }
+}
+
+async function loadProducts() {
+  const data = await api('GET', `/api/products?lang=${lang}`);
+  state.products = data.products; state.settings = data.settings; state.demo=data.demo;
+}
+
+// ---------- shop ----------
+function stopHeroCarousel() {
+  clearInterval(heroTimer);
+  heroTimer = null;
+}
+function showHeroSlide(index) {
+  const root = document.getElementById('home-carousel');
+  const slides = root ? [...root.querySelectorAll('[data-slide]')] : [];
+  if (!slides.length) return;
+  heroIndex = (index + slides.length) % slides.length;
+  slides.forEach((slide, i) => {
+    slide.hidden = i !== heroIndex;
+    slide.setAttribute('aria-hidden', String(i !== heroIndex));
+  });
+  root.querySelectorAll('[data-slide-dot]').forEach((dot, i) => {
+    if (i === heroIndex) dot.setAttribute('aria-current', 'true');
+    else dot.removeAttribute('aria-current');
+  });
+}
+function startHeroCarousel() {
+  stopHeroCarousel();
+  const root = document.getElementById('home-carousel');
+  if (!root) return;
+  showHeroSlide(heroIndex);
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  heroTimer = setInterval(() => {
+    if (!document.hidden && !root.matches(':hover') && !root.contains(document.activeElement)) showHeroSlide(heroIndex + 1);
+  }, 7000);
+}
+function productCard(p, featured = false) {
+  const sold = p.variants.every(v => v.stock <= 0);
+  const lowestPrice = Math.min(...p.variants.map(v => v.priceNowKes));
+  const regularPrice = Math.min(...p.variants.map(v => v.priceKes));
+  const fallback = productIcon(p);
+  const art = p.imageUrl
+    ? `<img data-product-image data-fallback="${fallback}" src="${esc(p.imageUrl)}" alt="" loading="lazy">`
+    : icon(fallback, 48);
+  return `<article class="card product-card${featured ? ' featured-product-card' : ''}">
+    <div class="art">${art}</div>
+    ${featured ? `<span class="featured-label">${icon('sparkle', 15)}${t('shop.featuredPick')}</span>` : ''}
+    <span class="cat">${esc(t('cat.' + p.category))}</span>
+    <div class="row"><h3>${esc(p.name)}</h3>${p.promoPct ? `<span class="badge">${t('shop.off', { pct: p.promoPct })}</span>` : ''}</div>
+    <p class="muted product-description">${esc(p.description)}</p>
+    <div class="foot"><div class="price">${money(lowestPrice)} ${p.promoPct ? `<span class="was">${money(regularPrice)}</span>` : ''}</div>
+      <select aria-label="${t('shop.small')}" data-variant-select ${sold ? 'disabled' : ''}>
+        ${p.variants.map(v => `<option value="${v.id}" ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)} · ${money(v.priceNowKes)}${v.stock <= 0 ? ' — ' + t('shop.soldout') : ''}</option>`).join('')}
+      </select>
+      <button class="primary block" data-act="add" data-id="${p.id}" ${sold ? 'disabled' : ''}>${sold ? t('shop.soldout') : t('shop.add')}</button>
+    </div>
+  </article>`;
+}
+function carouselView() {
+  const slides = [
+    { title: t('shop.title'), body: t('shop.subtitle'), image: '/banners/home-care.svg', cta: t('shop.carouselCta') },
+    { title: t('shop.slide2Title'), body: t('shop.slide2Body'), image: '/banners/personal-care.svg', cta: t('shop.carouselCta') },
+    { title: t('shop.slide3Title'), body: t('shop.slide3Body'), image: '/banners/auto-care.svg', cta: t('shop.carouselCta') },
+  ];
+  return `<section class="hero-carousel" id="home-carousel" role="region" aria-roledescription="carousel" aria-label="${t('shop.carouselLabel')}">
+      ${slides.map((slide, i) => `<article class="carousel-slide" data-slide aria-roledescription="slide" aria-label="${t('shop.slideLabel', { n: i + 1, total: slides.length })}" ${i === heroIndex ? '' : 'hidden'}>
+        <img class="carousel-art" src="${slide.image}" alt="" aria-hidden="true">
+        <div class="carousel-copy"><span class="chip">CHARM / EVERYDAY CARE</span><h1>${esc(slide.title)}</h1><p>${esc(slide.body)}</p><a class="btn hero-link" href="#/shop">${esc(slide.cta)}${icon('arrowRight', 17)}</a></div>
+      </article>`).join('')}
+      <div class="carousel-controls">
+        <button type="button" class="carousel-arrow" data-act="carouselPrev" aria-label="${t('shop.carouselPrev')}">${icon('chevronLeft', 20)}</button>
+        <div class="carousel-dots">${slides.map((_, i) => `<button type="button" data-act="carouselGo" data-id="${i}" data-slide-dot aria-label="${t('shop.slideLabel', { n: i + 1, total: slides.length })}" ${i === heroIndex ? 'aria-current="true"' : ''}></button>`).join('')}</div>
+        <button type="button" class="carousel-arrow" data-act="carouselNext" aria-label="${t('shop.carouselNext')}">${icon('chevronRight', 20)}</button>
+      </div>
+    </section>`;
+}
+function categorySection() {
+  return `<section class="category-section" aria-labelledby="category-title"><div class="section-heading"><div><p class="eyebrow">${t('shop.categories')}</p><h2 id="category-title">${t('shop.categoryHeading')}</h2></div></div>
+    <div class="category-rail">${[['personal', 'bottle'], ['household', 'droplet'], ['automotive', 'car']].map(([value, symbol]) => `<button type="button" class="category-shortcut" data-act="setCategory" data-id="${value}">${icon(symbol, 22)}<span>${t('cat.' + value)}</span>${icon('arrowRight', 16)}</button>`).join('')}</div>
+  </section>`;
+}
+function featuredSection() {
+  const featured = [...state.products].sort((a, b) => (Number(b.promoPct) || 0) - (Number(a.promoPct) || 0)).slice(0, 3);
+  if (!featured.length) return '';
+  return `<section class="featured-section"><div class="section-heading"><div><p class="eyebrow">${icon('sparkle', 15)}${t('shop.featured')}</p><h2>${t('shop.featuredTitle')}</h2><p class="muted">${t('shop.featuredIntro')}</p></div><a class="text-link" href="#/shop">${t('shop.viewAll')}${icon('arrowRight', 17)}</a></div><div class="featured-grid">${featured.map(p => productCard(p, true)).join('')}</div></section>`;
+}
+function homeView() {
+  return `<div class="home-page">
+    ${carouselView()}
+    <div class="benefits">
+      <span>${icon('store')}${t('shop.direct')}</span><span>${icon('shield')}${t('shop.secure')}</span><span>${icon('gift')}${t('shop.rewards')}</span>
+    </div>
+    ${categorySection()}
+    ${featuredSection()}
+    <section class="home-story">
+      <div class="home-story-copy"><p class="eyebrow">${icon('sparkle', 15)}${t('home.storyEyebrow')}</p><h2>${t('home.storyTitle')}</h2><p>${t('home.storyBody')}</p><a class="text-link" href="#/about">${t('home.learnMore')}${icon('arrowRight', 17)}</a></div>
+      <div class="home-steps">${[['search','home.step1Title','home.step1Body'],['cart','home.step2Title','home.step2Body'],['shield','home.step3Title','home.step3Body']].map(([symbol,title,body],i)=>`<article><span class="step-number">0${i+1}</span><span class="step-icon">${icon(symbol,22)}</span><div><h3>${t(title)}</h3><p>${t(body)}</p></div></article>`).join('')}</div>
+    </section>
+    <section class="home-cta"><div><p class="eyebrow">${t('home.ctaEyebrow')}</p><h2>${t('home.ctaTitle')}</h2><p>${t('home.ctaBody')}</p></div><a class="btn primary" href="#/shop">${t('shop.viewAll')}${icon('arrowRight',17)}</a></section>
+  </div>`;
+}
+function shopView() {
+  const filtered = state.products.filter(p =>
+    (category === 'all' || p.category === category) &&
+    `${p.name} ${p.description}`.toLowerCase().includes(search.toLowerCase())
+  );
+  const cards = filtered.map(p => productCard(p)).join('');
+  return `<div class="shop-page">
+    <section class="shop-intro"><div><p class="eyebrow">${icon('store',15)}${t('shop.catalogEyebrow')}</p><h1>${t('shop.pageTitle')}</h1><p>${t('shop.pageIntro')}</p></div><span class="shop-intro-art">${icon('bottle',54)}</span></section>
+    <div class="shop-toolbar"><form data-form="search" class="search">${icon('search', 19)}<input name="q" type="search" placeholder="${t('shop.search')}" value="${esc(search)}"><button>${t('shop.search')}</button></form><label class="shop-category-filter">${icon('grid',18)}<select id="category" aria-label="${t('shop.categories')}">${['all','personal','household','automotive','other'].map(c=>`<option value="${c}" ${c===category?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label></div>
+    <div class="shop-result-heading"><h2>${t('shop.catalogTitle')}</h2><span>${t('shop.productCount', { n: filtered.length })}</span></div>
+    ${cards ? `<div class="grid">${cards}</div>` : `<div class="empty">${icon('box', 42)}<p>${esc(t('shop.empty'))}</p></div>`}
+  </div>`;
+}
+function aboutView() {
+  return `<article class="content-page about-page">
+    <header class="content-hero"><p class="eyebrow">${icon('sparkle',15)}${t('about.eyebrow')}</p><h1>${t('about.title')}</h1><p>${t('about.intro')}</p><a class="btn primary" href="#/shop">${t('shop.viewAll')}${icon('arrowRight',17)}</a></header>
+    <section class="about-grid">
+      <article class="about-card">${icon('bottle',26)}<h2>${t('about.categoriesTitle')}</h2><p>${t('about.categoriesBody')}</p></article>
+      <article class="about-card">${icon('tag',26)}<h2>${t('about.valueTitle')}</h2><p>${t('about.valueBody')}</p></article>
+      <article class="about-card">${icon('shield',26)}<h2>${t('about.ordersTitle')}</h2><p>${t('about.ordersBody')}</p></article>
+    </section>
+    <section class="about-guidance"><div><p class="eyebrow">${t('about.guidanceEyebrow')}</p><h2>${t('about.guidanceTitle')}</h2><p>${t('about.guidanceBody')}</p></div><a class="btn" href="#/faq">${icon('help',18)}${t('nav.faq')}</a></section>
+  </article>`;
+}
+function faqView() {
+  const questions = ['order', 'payment', 'delivery', 'returns', 'privacy'];
+  return `<article class="content-page faq-page">
+    <header class="content-hero faq-hero"><p class="eyebrow">${icon('help',15)}${t('faq.eyebrow')}</p><h1>${t('faq.title')}</h1><p>${t('faq.intro')}</p></header>
+    <div class="faq-list">${questions.map((key, i) => `<details class="faq-item" ${i === 0 ? 'open' : ''}><summary><span>${t(`faq.${key}Question`)}</span>${icon('chevronRight',20)}</summary><p>${t(`faq.${key}Answer`)}</p></details>`).join('')}</div>
+    <section class="faq-contact">${icon('info',22)}<div><h2>${t('faq.contactTitle')}</h2><p>${t('faq.contactBody')}</p></div><a class="btn" href="#/shop">${t('shop.viewAll')}${icon('arrowRight',17)}</a></section>
+  </article>`;
+}
+function publicFooter() {
+  const careLinks = [['personal', 'bottle'], ['household', 'droplet'], ['automotive', 'car']];
+  return `<footer class="site-footer"><div class="footer-inner">
+    <div class="footer-top">
+      <div class="footer-brand"><a href="#/home"><img src="/charm-logo.png" alt="Infinite Charm"></a><p>${t('footer.brandStory')}</p></div>
+      <section class="footer-callout"><span class="footer-callout-icon">${icon('sparkle',22)}</span><div><p class="footer-kicker">${t('footer.newHere')}</p><h2>${t('footer.discoverTitle')}</h2><p>${t('footer.discoverBody')}</p><a href="#/shop">${t('footer.explore')}${icon('arrowRight',16)}</a></div></section>
+      <section class="footer-help"><span class="footer-callout-icon">${icon('help',22)}</span><div><p class="footer-kicker">${t('footer.needHelp')}</p><h2>${t('footer.helpTitle')}</h2><p>${t('footer.helpBody')}</p><a href="#/faq">${t('nav.faq')}${icon('arrowRight',16)}</a></div></section>
+    </div>
+    <div class="footer-links-grid">
+      <section><h3>${t('footer.support')}</h3><a href="#/faq">${t('nav.faq')}</a><a href="#/account">${t('acc.orders')}</a><a href="#/cart">${t('nav.cart')}</a></section>
+      <section><h3>${t('footer.charm')}</h3><a href="#/about">${t('nav.about')}</a><a href="#/shop">${t('nav.shop')}</a><a href="#/faq">${t('footer.payments')}</a></section>
+      <section><h3>${t('footer.care')}</h3>${careLinks.map(([category, symbol]) => `<a href="#/shop?category=${category}">${icon(symbol,16)}${t('cat.' + category)}</a>`).join('')}</section>
+    </div>
+    <div class="footer-bottom"><p>${t('footer.copyright', { year: new Date().getFullYear() })}</p><p>${t('footer.disclaimer')}</p><a href="#/faq">${t('footer.policies')}${icon('arrowRight',15)}</a></div>
+  </div></footer>`;
+}
+
+// ---------- cart ----------
+function cartView() {
+  if (!state.cart.length) return `<section class="cart-empty box"><span>${icon('cart', 34)}</span><h1>${t('cart.empty')}</h1><p>${t('cart.emptyHint')}</p><a class="btn primary" href="#/shop">${t('cart.browse')}${icon('arrowRight',17)}</a></section>`;
+  let total = 0;
+  let itemCount = 0;
+  let canCheckout = true;
+  const lines = state.cart.map(c => {
+    const p = state.products.find(pr => pr.variants.some(v => v.id === c.variantId));
+    const v = p?.variants.find(x => x.id === c.variantId);
+    if (!p || !v) {
+      canCheckout = false;
+      return `<article class="cart-line cart-line-invalid"><span>${icon('box',24)}</span><p>${t('err.invalid_variant')}</p><button class="ghost danger" data-act="rm" data-id="${c.variantId}">${t('cart.remove')}</button></article>`;
+    }
+    total += v.priceNowKes * c.qty;
+    itemCount += c.qty;
+    if (v.stock < c.qty) canCheckout = false;
+    return `<article class="cart-line">
+      <div class="cart-product-art">${p.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy">` : icon(productIcon(p), 30)}</div>
+      <div class="cart-product-info">
+        <div class="cart-product-heading"><div><h3>${esc(p.name)}</h3><p>${esc(v.label)}</p></div><b class="cart-line-total">${money(v.priceNowKes * c.qty)}</b></div>
+        <div class="cart-product-meta"><span>${money(v.priceNowKes)} <span class="muted">${t('cart.each')}</span></span><span class="stock-indicator ${v.stock >= c.qty ? 'available' : 'unavailable'}">${v.stock >= c.qty ? icon('check',14) : icon('info',14)}${v.stock >= c.qty ? t('cart.stockAvailable', { n: v.stock }) : t('cart.outOfStock')}</span></div>
+        <div class="cart-line-actions"><div class="qty cart-qty">
+          <button class="ghost" data-act="qty" data-id="${c.variantId}" data-d="-1" aria-label="${t('cart.decrease')}">−</button>
+          <span aria-live="polite">${c.qty}</span>
+          <button class="ghost" data-act="qty" data-id="${c.variantId}" data-d="1" aria-label="${t('cart.increase')}">+</button>
+        </div><button class="cart-remove" data-act="rm" data-id="${c.variantId}">${t('cart.remove')}</button></div>
+      </div>
+    </article>`;
+  }).join('');
+  const signed = !!state.user;
+  return `<div class="cart-page">
+    <header class="cart-page-heading"><div><p class="eyebrow">${icon('cart',15)}${t('cart.eyebrow')}</p><h1>${t('cart.title')}</h1><p>${t('cart.pageIntro')}</p></div><a class="cart-continue" href="#/shop">${icon('arrowRight',16)}${t('cart.continueShopping')}</a></header>
+    <div class="cart-checkout-layout">
+      <section class="cart-items-panel">
+        <header class="cart-panel-heading"><div><h2>${t('cart.itemsHeading')}</h2><p>${t('cart.itemCount', { n: itemCount })}</p></div><span class="cart-count">${itemCount}</span></header>
+        <div class="cart-lines">${lines}</div>
+        <section class="cart-next-steps" aria-labelledby="cart-next-title">
+          <p class="eyebrow">${t('cart.nextEyebrow')}</p><h2 id="cart-next-title">${t('cart.nextTitle')}</h2>
+          <div class="cart-next-grid">${[['cart','cart.next1Title','cart.next1Body'],['info','cart.next2Title','cart.next2Body'],['shieldLock','cart.next3Title','cart.next3Body']].map(([symbol,title,body],i)=>`<article><span class="cart-step-icon">${icon(symbol,18)}</span><div><small>0${i+1}</small><h3>${t(title)}</h3><p>${t(body)}</p></div></article>`).join('')}</div>
+        </section>
+        ${canCheckout ? '' : `<p class="checkout-unavailable">${icon('info',18)}${t('cart.unavailable')}</p>`}
+      </section>
+      <aside class="cart-summary summary">
+        <div class="cart-summary-heading"><span class="checkout-mark">${icon('receipt',19)}</span><div><p class="eyebrow">${t('cart.checkoutEyebrow')}</p><h2>${t('cart.checkoutHeading')}</h2></div></div>
+        <div class="cart-total-row"><span>${t('cart.total')}</span><strong>${money(total)}</strong></div>
+        <div class="cart-detail-note">${icon('info',17)}<p>${t('cart.deliveryNote')} <a href="#/faq">${t('cart.learnMore')}</a></p></div>
+        ${signed
+          ? `<form class="form cart-checkout-form" data-form="checkout">
+              <label>${t('order.delivery')}<textarea name="delivery" required maxlength="500" placeholder="${t('order.deliveryHint')}"></textarea><small>${t('cart.deliveryHint')}</small></label>
+              ${!state.user.referredBy ? `<details class="cart-referral"><summary>${icon('gift',16)}${t('cart.referralPrompt')}</summary><label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocomplete="off"></label></details>` : ''}
+              <div class="cart-payment-note"><span>${icon('shield',18)}</span><div><b>${t('cart.paymentHeading')}</b><p>${esc(state.demo ? t('order.demo') : (state.settings.paymentInstructions || t('order.manual')))}</p></div></div>
+              <button class="primary block cart-submit" ${canCheckout ? '' : 'disabled'}>${t('cart.checkout')}${icon('arrowRight',18)}</button>
+            </form>`
+          : `<div class="cart-signin-note"><span>${icon('user',19)}</span><div><b>${t('cart.signinTitle')}</b><p>${t('cart.signinFirst')}</p><small>${t('cart.signinHint')}</small></div></div><a class="btn primary block cart-submit" href="#/login">${t('nav.login')}${icon('arrowRight',18)}</a>`}
+      </aside>
+    </div>
+  </div>`;
+}
+
+// ---------- account ----------
+async function accountView() {
+  const [ref, ord] = await Promise.all([api('GET', `/api/referrals?lang=${lang}`), api('GET', `/api/orders?lang=${lang}`)]);
+  const u = state.user;
+  const progress = ref.progress.map(p => {
+    const prod=state.products.find(x=>x.id===p.productId), variants=(prod?.variants||[]).filter(v=>v.stock>=p.rewardUnits);
+    const bar=(n,label)=>`<div class="row"><small>${label}</small><b>${n}/${p.required}</b></div><div class="bar"><i style="width:${Math.min(100,n/p.required*100)}%"></i></div>`;
+    return `<div class="box reward-card"><div class="row"><h3>${esc(p.productName)}</h3><span class="badge ${p.available?'ok':'off'}">${p.available?`${p.available} ${t('acc.ready')}`:p.capped?t('err.reward_limit'):!p.enabled?t('err.rewards_paused'):t('acc.progress')}</span></div>${bar(p.referred,t('acc.refProgress'))}${p.ownCounts?bar(p.own,t('acc.ownProgress')):''}${p.mixed?bar(p.count,t('acc.mixed')):''}${!p.eligible?`<small>${t('acc.buyFirst')}</small>`:''}${p.available&&variants.length?`<form class="form" data-form="claim" data-id="${p.productId}"><label>${t('shop.small')}<select name="variantId">${variants.map(v=>`<option value="${v.id}">${esc(v.label)} (${v.stock})</option>`).join('')}</select></label><label>${t('order.delivery')}<textarea name="delivery" maxlength="500" required></textarea></label><button class="primary">${t('acc.claim')} · ${p.rewardUnits}×</button></form>`:p.available?`<small>${t('err.out_of_stock')}</small>`:''}</div>`;
+  }).join('');
+  const orders = ord.orders.map(o => `<div class="box">
+      <div class="row"><b>#${o.id}</b><small>${when(o.createdAt)}</small></div><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge ${o.paymentStatus==='paid'||o.paymentStatus==='free'?'ok':'off'}">${t('payment.'+o.paymentStatus)}</span></div>
+      ${o.items.map(i => `<div class="row" style="margin-top:6px"><span>${i.qty}× ${esc(i.productName)} · ${esc(i.variantLabel)}</span>${i.isFree ? `<span class="badge ok">${t('acc.free')}</span>` : `<span>${money(i.unitPriceKes * i.qty)}</span>`}</div>`).join('')}
+      ${o.delivery?`<p class="muted">${esc(o.delivery)}</p>`:''}${o.paymentStatus==='pending'?`<form class="form" data-form="paymentRef" data-id="${o.id}"><p class="muted">${esc(state.settings.paymentInstructions||t('order.manual'))}</p><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required maxlength="100"></label><button>${t('order.submitRef')}</button><button type="button" class="ghost danger" data-act="cancelOrder" data-id="${o.id}">${t('order.cancel')}</button></form>`:''}
+      ${o.totalKes ? `<div class="row" style="margin-top:8px"><small></small><b>${money(o.totalKes)}</b></div>` : ''}
+    </div>`).join('');
+  return `<div class="page-head"><div><h2>${t('acc.hi', { name: esc(u.name.split(' ')[0]) })}</h2></div><button data-act="logout">${t('nav.logout')}</button></div>
+  <section class="box" style="margin-bottom:20px">
+    <small>${t('acc.code')}</small><br>
+    <span class="code">${esc(ref.code)}</span>
+    <div class="share-row">
+      <button class="primary" data-act="copy" data-text="${esc(ref.code)}">${t('acc.copy')}</button>
+      <button data-act="share" data-text="${esc(ref.link)}">${t('acc.share')}</button>
+    </div>
+    <p class="muted" style="margin:14px 0 0">${t(ref.mixed?'acc.ruleMixed':'acc.ruleSeparate', { n: ref.required, units: ref.rewardUnits })} ${ref.maxRewards?` · ${t('acc.cap',{n:ref.maxRewards})}`:''}</p>
+  </section>
+  <div class="stats">
+    <div class="box stat"><small>${t('acc.referred')}</small><b>${ref.referredCount}</b></div>
+    <div class="box stat"><small>${t('acc.claimed')}</small><b>${ref.rewardsClaimed}</b></div>
+  </div>
+  <div class="two">
+    <div class="stack">
+      <h2>${t('acc.progress')}</h2>
+      ${progress || `<div class="box muted">${t('shop.empty')}</div>`}
+      <h2>${t('acc.orders')}</h2>
+      ${orders ? `<div class="stack">${orders}</div>` : `<div class="box muted">${t('acc.noOrders')}</div>`}
+    </div>
+    <div class="box">
+      <h2>${t('acc.refList')}</h2><div class="stack">${ref.referrals.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="badge ${r.purchases?'ok':'off'}">${t(r.purchases?'acc.purchased':'acc.waiting')}</span></div>`).join('')||`<p class="muted">${t('common.none')}</p>`}</div><hr><h2>${t('acc.inviteTitle')}</h2>
+      <form class="form" data-form="invite">
+        <label>Email<textarea name="emails" rows="4" placeholder="friend@example.com, family@example.com"></textarea></label>
+        <small>${t('acc.inviteHint')}</small>
+        <button class="primary block">${t('acc.invite')}</button>
+      </form>
+    </div>
+  </div>`;
+}
+
+// ---------- auth ----------
+function authView(mode) {
+  const reg = mode === 'register';
+  return `<div class="auth box">
+    <h2>${reg ? t('auth.register') : t('auth.login')}</h2>
+    <p class="muted">${reg ? t('auth.sub.register') : t('auth.sub.login')}</p>
+    <form class="form" data-form="${reg ? 'register' : 'login'}">
+      ${reg ? `<label>${t('auth.name')}<input name="name" required autocomplete="name"></label>
+        <label>${t('auth.phone')}<input name="phone" type="tel" autocomplete="tel"></label>` : ''}
+      <label>${t('auth.email')}<input name="email" type="email" required autocomplete="email"></label>
+      <label>${t('auth.password')}<input name="password" type="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}"></label>
+      ${reg ? `<label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocapitalize="characters"></label>` : ''}
+      <button class="primary block">${t('auth.submit')}</button>
+    </form>
+    <p style="text-align:center;margin:16px 0 0"><a href="#/login?mode=${reg ? 'login' : 'register'}" class="muted">${reg ? t('auth.toLogin') : t('auth.toRegister')}</a></p>
+  </div>`;
+}
+function adminLoginView() {
+  return `<div class="auth box"><span class="chip">${t('nav.admin')}</span><h2>${t('admin.login')}</h2><p class="muted">${t('admin.loginHint')}</p>
+    <form class="form" data-form="adminLogin">
+      <label>${t('auth.email')}<input name="email" type="email" required></label>
+      <label>${t('auth.password')}<input name="password" type="password" required></label>
+      <button class="primary block">${t('auth.submit')}</button>
+    </form><a class="auth-link" href="#/home">${t('nav.home')}</a></div>`;
+}
+
+// ---------- admin ----------
+async function adminView(tab) {
+  const pages = [
+    ['overview', 'grid'], ['rules', 'gift'], ['products', 'box'],
+    ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
+  ];
+  const cur = pages.some(([page]) => page === tab) ? tab : 'overview';
+  const labels = Object.fromEntries(pages.map(([page]) => [page, t(`admin.tab.${page}`)]));
+  const body = cur === 'overview'
+    ? adminOverview((await api('GET', '/api/admin/summary')))
+    : await ({ rules: adminRules, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+  return `<div class="admin-layout">
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-brand"><span class="admin-sidebar-mark">${icon('settings',21)}</span><div><b>${t('admin.title')}</b><small>${t('admin.systemWorkspace')}</small></div></div>
+      <p class="admin-nav-label">${t('admin.management')}</p>
+      <nav class="admin-sidebar-nav" aria-label="${t('admin.management')}">
+        ${pages.map(([page, symbol]) => `<a href="#/admin?tab=${page}" class="${page === cur ? 'on' : ''}" ${page === cur ? 'aria-current="page"' : ''}>${icon(symbol,19)}<span>${labels[page]}</span>${page === cur ? icon('chevronRight',16) : ''}</a>`).join('')}
+      </nav>
+      <div class="admin-sidebar-footer"><a href="#/home">${icon('store',18)}<span>${t('admin.viewStore')}</span></a><button type="button" data-act="logout">${icon('logout',18)}<span>${t('nav.logout')}</span></button></div>
+    </aside>
+    <section class="admin-workspace">
+      <header class="admin-workspace-header"><div><p class="eyebrow">${t('admin.systemWorkspace')}</p><h1>${labels[cur]}</h1><p>${t('admin.workspaceIntro')}</p></div><span class="admin-user-chip">${icon('user',17)}${esc(state.user?.name || state.user?.email || t('admin.title'))}</span></header>
+      <div class="admin-page-content" data-admin-page="${cur}">${body}</div>
+    </section>
+  </div>`;
+}
+function adminOverview(sum) {
+  const stats = `<div class="stats admin-stats">
+    <div class="box stat"><small>${t('admin.stat.orders')}</small><b>${sum.orders}</b></div>
+    <div class="box stat"><small>${t('admin.stat.revenue')}</small><b>${money(sum.revenueKes)}</b></div>
+    <div class="box stat"><small>${t('admin.stat.free')}</small><b>${sum.freeBottles}</b></div>
+    <div class="box stat"><small>${t('admin.pending')}</small><b>${sum.pending}</b></div>
+    <div class="box stat"><small>${t('admin.stat.customers')}</small><b>${sum.customers}</b></div>
+  </div>`;
+  const quickLinks = [
+    ['products', 'box', 'admin.quickProducts'],
+    ['orders', 'receipt', 'admin.quickOrders'],
+    ['promos', 'tag', 'admin.quickPromos'],
+    ['rules', 'gift', 'admin.quickRules'],
+  ];
+  return `${stats}<section class="admin-overview"><div class="admin-section-heading"><div><p class="eyebrow">${t('admin.management')}</p><h2>${t('admin.quickActions')}</h2></div></div>
+    <div class="admin-quick-grid">${quickLinks.map(([page, symbol, label]) => `<a class="admin-quick-card" href="#/admin?tab=${page}"><span>${icon(symbol,22)}</span><div><h3>${t(label)}</h3><small>${t('admin.openSection')}</small></div>${icon('arrowRight',17)}</a>`).join('')}</div>
+  </section>`;
+}
+async function adminRules() {
+  const s = (await api('GET', '/api/admin/settings')).settings;
+  const [{rules},{products}]=await Promise.all([api('GET','/api/admin/product-rules'),api('GET',`/api/admin/products?lang=${lang}`)]);
+  const scheme = s.mixed ? 'combined' : s.ownCounts ? 'repeat' : 'referral';
+  const productOptions = products.map(p => {
+    const price = Math.round(p.variants.reduce((total, v) => total + v.priceKes, 0) / Math.max(1, p.variants.length));
+    return `<option value="${p.id}" data-price="${price}">${esc(p.name)}</option>`;
+  }).join('');
+  return `<section class="simulator box" data-simulator data-required="${s.required}" data-units="${s.rewardUnits}">
+    <div class="page-head"><div><h2>${t('admin.simulatorTitle')}</h2><p class="muted">${t('admin.simulatorIntro')}</p></div></div>
+    <div class="simulator-controls">
+      <label>${t('admin.simProduct')}<select name="simProduct">${productOptions}</select></label>
+      <label>${t('admin.simCustomers')}<input name="simCustomers" type="number" min="1" max="100000" value="100"></label>
+      <label>${t('admin.simOwn')}<input name="simOwn" type="number" min="0" max="100" value="3"></label>
+      <label>${t('admin.simReferrals')}<input name="simReferrals" type="number" min="0" max="100" value="2"></label>
+    </div>
+    <div class="scheme-results">
+      ${[['repeat','admin.schemeRepeat'],['referral','admin.schemeReferral'],['combined','admin.schemeCombined']].map(([method,label])=>`<article class="scheme-result"><small>${t(label)}</small><b data-sim-rewards="${method}">—</b><span class="muted">${t('admin.simFreeUnits')}: <span data-sim-units="${method}">—</span> · ${t('admin.simRetailValue')}: <span data-sim-value="${method}">—</span></span></article>`).join('')}
+    </div>
+    <p class="sim-note">${t('admin.simNote')}</p>
+  </section>
+  <form class="box form" data-form="rules">
+    <h2>${t('admin.activeScheme')}</h2>
+    <div class="simulator-grid">
+      ${[['referral','admin.schemeReferral','admin.schemeReferralHint'],['repeat','admin.schemeRepeat','admin.schemeRepeatHint'],['combined','admin.schemeCombined','admin.schemeCombinedHint']].map(([value,label,hint])=>`<label class="scheme-card"><input type="radio" name="scheme" value="${value}" ${scheme===value?'checked':''}><span><b>${t(label)}</b><small>${t(hint)}</small></span></label>`).join('')}
+    </div>
+    <div class="grid2"><label>${t('admin.required')}<input name="required" type="number" min="1" max="100" value="${s.required}" required></label>
+    <label>${t('admin.units')}<input name="rewardUnits" type="number" min="1" max="50" value="${s.rewardUnits}" required></label></div>
+    <label>${t('admin.max')}<input name="maxRewards" type="number" min="0" max="1000" value="${s.maxRewards}" required></label>
+    <label class="chk"><input name="enabled" type="checkbox" ${s.enabled ? 'checked' : ''}> ${t('admin.enabled')}</label>
+    <label>${t('admin.paymentInstructions')}<textarea name="paymentInstructions" maxlength="1000">${esc(s.paymentInstructions)}</textarea></label>
+    <p class="sim-note">${t('admin.schemeOverrides')}</p>
+    <div><button class="primary">${t('admin.activateScheme')}</button></div>
+  </form>
+  <h2 class="section-title">${t('admin.productRules')}</h2><div class="grid">${products.map(p=>{const r=rules.find(x=>x.product_id===p.id)||{};return `<form class="box form" data-form="productRule" data-id="${p.id}"><h3>${esc(p.name)}</h3><label>${t('admin.required')}<input name="required" type="number" min="1" max="100" value="${r.required??''}" placeholder="${t('admin.inherit')}"></label><label>${t('admin.units')}<input name="rewardUnits" type="number" min="1" max="50" value="${r.reward_units??''}" placeholder="${t('admin.inherit')}"></label>${[['enabled','enabled'],['ownCounts','own_counts']].map(([k,f])=>`<label>${t(k==='enabled'?'admin.enabled':'admin.own')}<select name="${k}">${[[null,'admin.inherit'],[1,'admin.start'],[0,'admin.pause']].map(([v,l])=>`<option value="${v??''}" ${(r[f]??null)===v?'selected':''}>${t(l)}</option>`).join('')}</select></label>`).join('')}<button>${t('admin.save')}</button></form>`}).join('')}</div>`;
+}
+function updateRewardSimulator(root) {
+  const values = name => Math.max(0, Number(root.querySelector(`[name="${name}"]`)?.value) || 0);
+  const customers = values('simCustomers');
+  const ownPurchases = values('simOwn');
+  const referredBuyers = values('simReferrals');
+  const product = root.querySelector('[name="simProduct"]');
+  const price = Number(product?.selectedOptions[0]?.dataset.price) || 0;
+  const required = Math.max(1, Number(root.dataset.required) || 1);
+  const unitsPerReward = Math.max(1, Number(root.dataset.units) || 1);
+  const estimates = {
+    repeat: Math.floor(ownPurchases / required) * customers,
+    referral: Math.floor(referredBuyers / required) * customers,
+    combined: Math.floor((ownPurchases + referredBuyers) / required) * customers,
+  };
+  for (const [scheme, rewards] of Object.entries(estimates)) {
+    root.querySelector(`[data-sim-rewards="${scheme}"]`).textContent = rewards.toLocaleString(LOCALE_TAG[lang]);
+    root.querySelector(`[data-sim-units="${scheme}"]`).textContent = (rewards * unitsPerReward).toLocaleString(LOCALE_TAG[lang]);
+    root.querySelector(`[data-sim-value="${scheme}"]`).textContent = money(rewards * unitsPerReward * price);
+  }
+}
+async function adminProducts() {
+  const { products } = await api('GET', `/api/admin/products?lang=${lang}`);
+  const matches = products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(adminProductQuery));
+  const create = `<section class="admin-product-tools">
+      <div class="page-head"><div><p class="eyebrow">${t('admin.productManagement')}</p><h2>${t('admin.productCatalog')}</h2><p class="muted">${t('admin.productCatalogHint')}</p></div>
+        <button type="button" class="primary add-product-button" data-act="openAddProduct">${icon('plus')}${t('admin.addProduct')}</button>
+      </div>
+      <label class="admin-product-search">${icon('search', 19)}<input type="search" data-product-search placeholder="${t('admin.productSearch')}" value="${esc(adminProductQuery)}"></label>
+      <p class="product-count" data-product-count>${t('admin.productCount', { n: matches.length })}</p>
+      <details class="add-product-panel" id="new-product-panel">
+        <summary>${icon('plus', 18)}${t('admin.addProduct')}<small>${t('admin.addProductHint')}</small></summary>
+        <form class="new-product-form" data-form="newProduct" id="new-product-form">
+          <div class="new-product-fields">
+            <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
+            <label>${t('admin.description')}<textarea name="description" maxlength="2000"></textarea></label>
+            <div class="grid2"><label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}">${t('cat.'+c)}</option>`).join('')}</select></label><label>${t('shop.small')}<input name="label" required maxlength="100"></label></div>
+            <div class="grid2"><label>${t('admin.price')}<input name="priceKes" type="number" min="1" required></label><label>${t('admin.stock')}<input name="stock" type="number" min="0" required></label></div>
+          </div>
+          <div class="new-product-image">
+            <div class="image-preview" id="image-preview-new">${icon('box', 32)}</div>
+            <label>${t('admin.image')}<input name="imageUrl" type="url" placeholder="https://..."></label>
+            <label>${t('admin.imageUpload')}<input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp" data-preview="new"></label>
+            <small>${t('admin.imageHint')}</small>
+          </div>
+          <button class="primary">${icon('plus', 18)}${t('admin.addProduct')}</button>
+        </form>
+      </details>
+    </section>
+    <div class="admin-product-grid">${products.map(p => `<article class="product-editor-card" data-product-card data-product-name="${esc(`${p.name} ${p.description}`.toLowerCase())}" ${`${p.name} ${p.description}`.toLowerCase().includes(adminProductQuery) ? '' : 'hidden'}>
+      <form class="product-editor-form" data-form="product" data-id="${p.id}">
+        <div class="product-editor-head">
+          <div class="product-admin-image" id="image-preview-${p.id}">${p.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(p.imageUrl)}" alt="" loading="lazy">` : icon(productIcon(p), 36)}</div>
+          <div class="product-heading"><div class="row"><span class="badge off">#${p.id}</span><label class="chk"><input name="active" type="checkbox" ${p.active ? 'checked' : ''}>${t('admin.visible')}</label></div>
+            <h3>${esc(p.name)}</h3><small>${esc(t('cat.' + p.category))} · ${t('admin.variantCount', { n: p.variants.length })}</small>
+          </div>
+        </div>
+        <div class="product-image-fields">
+          <label>${t('admin.image')}<input name="imageUrl" type="url" value="${esc(p.imageUrl || '')}" placeholder="https://..."></label>
+          <label>${t('admin.imageUpload')}<input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp" data-preview="${p.id}"></label>
+          <small>${t('admin.imageHint')}</small>
+        </div>
+        <div class="product-edit-fields">
+          <label>${t('auth.name')}<input name="name" value="${esc(p.name)}" required maxlength="100"></label>
+          <label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}" ${p.category===c?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label>
+          <label class="product-description-field">${t('admin.description')}<textarea name="description" maxlength="2000">${esc(p.description)}</textarea></label>
+        </div>
+        <div class="product-variants"><div class="product-section-heading"><h4>${t('admin.variants')}</h4><small>${t('admin.priceAndStock')}</small></div>
+          ${p.variants.map(v => `<div class="variant-editor"><strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label><label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label></div>`).join('')}
+        </div>
+        <button class="primary save-product-button">${icon('save', 18)}${t('admin.save')}</button>
+      </form>
+      <details class="add-variant-panel"><summary>${icon('plus', 16)}${t('admin.addVariant')}</summary><form class="new-variant-form" data-form="newVariant" data-id="${p.id}"><label>${t('shop.small')}<input name="label" required maxlength="100"></label><label>${t('admin.price')}<input name="priceKes" type="number" min="1" required></label><label>${t('admin.stock')}<input name="stock" type="number" min="0" required></label><button>${t('admin.addVariant')}</button></form></details>
+    </article>`).join('')}</div>
+    <div class="empty" data-product-empty ${matches.length ? 'hidden' : ''}>${icon('search', 36)}<p>${t('admin.noProductsMatch')}</p></div>`;
+  return create;
+}
+async function adminPromos() {
+  const [{ promotions }, { products }] = await Promise.all([api('GET', '/api/admin/promotions'), api('GET', `/api/admin/products?lang=${lang}`)]);
+  const name = id => products.find(p => p.id === id)?.name || '';
+  return `<form class="box form" data-form="promo" style="margin-bottom:16px;max-width:640px">
+      <div class="grid2"><label>${t('admin.promoProduct')}<select name="productId">${products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+      <label>${t('admin.pct')}<input name="pct" type="number" min="1" max="90" value="10"></label></div>
+      <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div><div><button class="primary">${t('admin.addPromo')}</button></div></form>
+    <div class="table"><table><tbody>${promotions.map(x => `<tr><td><b>${esc(name(x.product_id))}</b> · ${x.pct}%<br><small>${x.starts_at?esc(new Date(x.starts_at).toLocaleString()):'—'} → ${x.ends_at?esc(new Date(x.ends_at).toLocaleString()):'—'}</small></td>
+      <td>${x.active ? `<span class="badge ok">${t('admin.live')}</span>` : `<span class="badge off">${t('admin.paused')}</span>`}</td>
+      <td style="text-align:right"><button class="ghost" data-act="promo" data-id="${x.id}" data-on="${x.active ? 0 : 1}">${x.active ? t('admin.pause') : t('admin.start')}</button>
+      <button class="ghost danger" data-act="promoDel" data-id="${x.id}">${t('admin.delete')}</button></td></tr>`).join('') || `<tr><td class="muted">—</td></tr>`}</tbody></table></div>`;
+}
+async function adminOrders() {
+  const { orders } = await api('GET', '/api/admin/orders');
+  return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><p>${o.items.map(i=>`${i.qty}× ${esc(i.productName)} · ${esc(i.variantLabel)} ${i.isFree?t('acc.free'):''}`).join('<br>')}</p><p class="muted">${esc(o.delivery||'—')}</p>${o.paymentStatus==='pending'?`<form class="form" data-form="confirmPayment" data-id="${o.id}"><p class="muted">${t('admin.verify')}</p><div class="grid2"><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required></label><label>${t('admin.amount')}<input type="number" name="amount" required min="1"></label></div><button class="primary">${t('admin.confirmPayment')}</button><button type="button" data-act="adminStatus" data-id="${o.id}" data-status="cancelled">${t('order.cancel')}</button></form>`:({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]?`<button data-act="adminStatus" data-id="${o.id}" data-status="${{confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]}">${t('status.'+({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]))}</button>`:'')}</article>`).join('')||t('acc.noOrders')}</div>`;
+}
+async function adminCustomers() {
+  const { customers } = await api('GET', '/api/admin/customers');
+  return `<div class="table"><table><thead><tr><th>${t('admin.customer')}</th><th>${t('admin.code')}</th><th>${t('admin.referrer')}</th><th>${t('admin.referrals')}</th><th>${t('admin.progress')}</th><th>${t('admin.claimed')}</th></tr></thead><tbody>
+    ${customers.map(c => `<tr><td><b>${esc(c.name)}</b><br><small>${esc(c.email)}</small></td><td>${esc(c.code)}</td><td>${esc(c.referrer || '—')}</td><td>${c.referredCount}</td>
+      <td>${c.progress.map(p => `${esc(p.name)}: ${p.count}/${c.required}`).join('<br>') || '—'}</td><td>${c.rewardsClaimed}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">—</td></tr>`}
+    </tbody></table></div>`;
+}
+
+async function adminAudit(){const {events,rewards}=await api('GET','/api/admin/audit');return `<div class="two"><div class="box"><h3>${t('admin.auditActions')}</h3>${events.map(e=>`<p><b>${esc(e.action)}</b><br><small>${when(e.created_at)} · #${e.admin_id} · ${esc(e.details)}</small></p>`).join('')||'—'}</div><div class="box"><h3>${t('admin.auditRewards')}</h3>${rewards.map(e=>`<p><b>${esc(e.kind)} ${e.units}</b><br><small>#${e.user_id} · #${e.product_id} · ${t('admin.order')} #${e.order_id}</small></p>`).join('')||'—'}</div></div>`;}
+// ---------- actions ----------
+const ACTIONS = {
+  async logout(){try{await api('POST','/api/auth/logout');state.user=null;claimKeys={};checkoutKey=null;location.hash='#/home';render();}catch(e){fail(e);}},
+  async cancelOrder(id){if(!confirm(t('order.cancelAsk')))return;try{await api('PATCH',`/api/orders/${id}`,{cancel:true});render();}catch(e){fail(e);}},
+  async adminStatus(id,el){if(!confirm(t('admin.confirmChange')))return;try{await api('PATCH',`/api/admin/orders/${id}`,{status:el.dataset.status});render();}catch(e){fail(e);}},
+  add(id, el) {
+    const vid = +el.closest('.product-card').querySelector('[data-variant-select]').value;
+    const line = state.cart.find(c => c.variantId === vid);
+    if (line) line.qty = Math.min(50, line.qty + 1); else state.cart.push({ variantId: vid, qty: 1 });
+    checkoutKey=null;saveCart(); renderChrome(); toast(t('shop.add') + ' ✓');
+  },
+  carouselPrev() { showHeroSlide(heroIndex - 1); },
+  carouselNext() { showHeroSlide(heroIndex + 1); },
+  carouselGo(id) { showHeroSlide(Number(id)); },
+  setCategory(id) { location.hash = `#/shop?category=${encodeURIComponent(id)}`; },
+  openAddProduct() {
+    const panel = document.getElementById('new-product-panel');
+    if (!panel) return;
+    panel.open = true;
+    panel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    panel.querySelector('input[name="name"]')?.focus({ preventScroll: true });
+  },
+  qty(id, el) {
+    const line = state.cart.find(c => c.variantId === +id); if (!line) return;
+    line.qty = Math.min(50, Math.max(1, line.qty + +el.dataset.d));
+    checkoutKey=null;saveCart(); render();
+  },
+  rm(id) { state.cart = state.cart.filter(c => c.variantId !== +id); checkoutKey=null;saveCart(); render(); },
+  copy(_, el) {
+    navigator.clipboard?.writeText(el.dataset.text).then(() => toast(t('acc.copied') + ' ✓'), () => toast(el.dataset.text));
+  },
+  async share(_, el) {
+    const url = el.dataset.text;
+    if (navigator.share) { try { await navigator.share({ url, title: 'Charm' }); } catch {} }
+    else navigator.clipboard?.writeText(url).then(() => toast(t('acc.copied') + ' ✓'), () => toast(url));
+  },
+  async promo(id, el) {
+    try { await api('PATCH', `/api/admin/promotions/${id}`, { active: el.dataset.on === '1' }); render(); } catch (e) { fail(e); }
+  },
+  async promoDel(id) {
+    try { await api('DELETE', `/api/admin/promotions/${id}`); render(); } catch (e) { fail(e); }
+  },
+};
+
+const FORMS = {
+  search(f){search=f.q.value;render();},
+  async checkout(f){try{checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey});state.cart=[];saveCart();checkoutKey=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
+  async claim(f){try{const id=f.dataset.id;claimKeys[id] ||= key();await api('POST','/api/rewards/claim',{productId:+id,variantId:+f.variantId.value,delivery:f.delivery.value,requestKey:claimKeys[id]});delete claimKeys[id];toast(t('acc.claimed.ok'));render();}catch(e){fail(e);}},
+  async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
+  async confirmPayment(f){if(!confirm(t('admin.verify')))return;try{await api('POST',`/api/admin/orders/${f.dataset.id}/confirm`,{reference:f.reference.value,amount:+f.amount.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
+  async productRule(f){try{const n=k=>f[k].value===''?null:+f[k].value,b=k=>f[k].value===''?null:f[k].value==='1';await api('PUT',`/api/admin/product-rules/${f.dataset.id}`,{required:n('required'),rewardUnits:n('rewardUnits'),enabled:b('enabled'),ownCounts:b('ownCounts')});toast(t('admin.saved'));render();}catch(e){fail(e);}},
+  async newProduct(f){
+    const imageFile = f.elements.namedItem('imageFile').files[0];
+    if (imageFile && !validProductImage(imageFile)) { toast(t('err.invalid_image'), true); return; }
+    try {
+      const { id } = await api('POST', '/api/admin/products', {
+        name: f.elements.namedItem('name').value, description: f.description.value,
+        category: f.category.value, label: f.label.value, priceKes: +f.priceKes.value,
+        stock: +f.stock.value, imageUrl: f.imageUrl.value,
+      });
+      if (imageFile) await api('PUT', `/api/admin/products/${id}/image`, imageFile);
+      adminProductQuery = '';
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async newVariant(f){try{await api('POST',`/api/admin/products/${f.dataset.id}/variants`,{label:f.label.value,priceKes:+f.priceKes.value,stock:+f.stock.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
+  async invite(f) {
+    const emails = f.emails.value.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+    try {
+      const r = await api('POST', '/api/referrals/invite', { emails });
+      toast(r.demo?t('acc.mailDemo'):t('acc.invited', { n: r.sent })); f.reset();
+    } catch (e) { fail(e); }
+  },
+  async login(f) {
+    try {
+      const r = await api('POST', '/api/auth/login', { email: f.email.value, password: f.password.value });
+      state.user = r.user; state.meLoaded = true; location.hash = r.user.role==='admin'?'#/admin':(state.cart.length?'#/cart':'#/account'); render();
+    } catch (e) { fail(e); }
+  },
+  async register(f) {
+    try {
+      const v = n => f.elements.namedItem(n)?.value ?? '';
+      const r = await api('POST', '/api/auth/register', {
+        name: v('name'), email: v('email'), password: v('password'),
+        phone: v('phone'), lang, ref: v('ref').trim(),
+      });
+      state.user = r.user; state.meLoaded = true;
+      clearReferral();
+      toast(r.referredByApplied ? t('auth.refApplied') : t('auth.register') + ' ✓');
+      location.hash = state.cart.length?'#/cart':'#/account'; render();
+    } catch (e) { fail(e); }
+  },
+  async adminLogin(f) {
+    try {
+      const r = await api('POST', '/api/auth/login', { email: f.email.value, password: f.password.value });
+      state.user = r.user; state.meLoaded = true;
+      if (r.user.role !== 'admin') { toast(t('err.forbidden'), true); return; }
+      location.hash = '#/admin'; render();
+    } catch (e) { fail(e); }
+  },
+  async rules(f) {
+    try {
+      const scheme = f.elements.namedItem('scheme').value;
+      await api('PUT', '/api/admin/settings', {
+        required: +f.required.value, rewardUnits: +f.rewardUnits.value, maxRewards: +f.maxRewards.value,
+        ownCounts: scheme !== 'referral', enabled: f.enabled.checked, mixed: scheme === 'combined', paymentInstructions:f.paymentInstructions.value,
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async product(f) {
+    const id = f.dataset.id;
+    const imageFile = f.elements.namedItem('imageFile').files[0];
+    if (imageFile && !validProductImage(imageFile)) {
+      toast(t('err.invalid_image'), true); return;
+    }
+    const variants = [...f.querySelectorAll('input[name^="price-"]')].map(inp => {
+      const vid = inp.name.slice(6);
+      return { id: +vid, priceKes: +inp.value, stock: +f[`stock-${vid}`].value };
+    });
+    try {
+      await api('PUT', `/api/admin/products/${id}`, {
+        active: f.active.checked, variants, name: f.elements.namedItem('name').value,
+        description: f.elements.namedItem('description').value,
+        category: f.category.value, ...(imageFile ? {} : { imageUrl: f.imageUrl.value }),
+      });
+      if (imageFile) await api('PUT', `/api/admin/products/${id}/image`, imageFile);
+      toast(t('admin.saved')); await loadProducts(); render();
+    } catch (e) { fail(e); }
+  },
+  async promo(f) {
+    try {
+      await api('POST', '/api/admin/promotions', { productId: +f.productId.value, pct: +f.pct.value,startsAt:f.startsAt.value?new Date(f.startsAt.value).toISOString():null,endsAt:f.endsAt.value?new Date(f.endsAt.value).toISOString():null });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+};
+
+// Delegated events: works for elements rendered later.
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.tagName === 'SELECT') return;
+  const fn = ACTIONS[el.dataset.act];
+  if (fn) { e.preventDefault(); fn(el.dataset.id, el, e); }
+});
+document.addEventListener('submit', e => {
+  const name = e.target.dataset.form;
+  if (!name || !FORMS[name]) return;
+  e.preventDefault(); const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);Promise.resolve(FORMS[name](f)).finally(()=>{delete f.dataset.busy;buttons.forEach(b=>b.disabled=false);});
+});
+document.getElementById('lang').addEventListener('change', async e => {
+  lang = e.target.value; localStorage.setItem('charm_lang', lang);
+  await loadLang(lang);
+  if (state.user) api('PATCH', '/api/me', { lang }).catch(() => {});
+  render();
+});
+document.addEventListener('input',e=>{
+  const productSearch = e.target.closest('[data-product-search]');
+  if (productSearch) {
+    adminProductQuery = productSearch.value.trim().toLowerCase();
+    const cards = [...document.querySelectorAll('[data-product-card]')];
+    let visible = 0;
+    for (const card of cards) {
+      const matches = card.dataset.productName.includes(adminProductQuery);
+      card.hidden = !matches;
+      if (matches) visible++;
+    }
+    const count = document.querySelector('[data-product-count]');
+    if (count) count.textContent = t('admin.productCount', { n: visible });
+    const empty = document.querySelector('[data-product-empty]');
+    if (empty) empty.hidden = visible > 0;
+  }
+  const sim=e.target.closest('[data-simulator]');
+  if(sim)updateRewardSimulator(sim);
+  if(e.target.form?.dataset.form==='rules'&&['required','rewardUnits'].includes(e.target.name)){
+    const preview=document.querySelector('[data-simulator]');
+    if(preview){
+      preview.dataset.required=e.target.form.elements.namedItem('required').value;
+      preview.dataset.units=e.target.form.elements.namedItem('rewardUnits').value;
+      updateRewardSimulator(preview);
+    }
+  }
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='category'){category=e.target.value;render();}
+  const sim=e.target.closest('[data-simulator]');if(sim)updateRewardSimulator(sim);
+  if(e.target.matches('input[type="file"][data-preview]')){
+    const file=e.target.files[0],preview=document.getElementById(`image-preview-${e.target.dataset.preview}`);
+    if(file&&preview){
+      if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);
+      const url=URL.createObjectURL(file);preview.dataset.objectUrl=url;preview.innerHTML=`<img src="${url}" alt="">`;
+    }
+  }
+});
+document.addEventListener('error', e => {
+  const image = e.target;
+  if (!(image instanceof HTMLImageElement) || !image.matches('[data-product-image]')) return;
+  const container = image.closest('.art, .cart-product-art, .product-admin-image');
+  if (!container) return;
+  const fallback = image.dataset.fallback || 'box';
+  image.remove();
+  if (!container.querySelector('img')) container.innerHTML = icon(fallback, container.classList.contains('product-admin-image') ? 36 : 48);
+}, true);
+window.addEventListener('hashchange', ()=>render().catch(fail));
+
+// ---------- boot ----------
+(async function boot() {
+  await Promise.all([loadLang('en'), loadLang(lang)]);
+  try { state.user = (await api('GET', '/api/me')).user; } catch {}
+  state.meLoaded = true;
+  if (state.user?.lang && state.user.lang !== lang) { lang = state.user.lang; localStorage.setItem('charm_lang', lang); await loadLang(lang); }
+  if (!location.hash) location.hash = '#/home';
+  render().catch(fail);
+})();
+})();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});

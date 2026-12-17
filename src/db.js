@@ -1,0 +1,203 @@
+const Database = require('./sqlite');
+const crypto = require('crypto');
+const path = require('path');
+const { hashPassword } = require('./auth');
+
+function open(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'charm.db')) {
+  const fs = require('fs');
+  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      phone TEXT,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'customer',
+      lang TEXT NOT NULL DEFAULT 'en',
+      referral_code TEXT UNIQUE NOT NULL,
+      referred_by INTEGER REFERENCES users(id),
+      rewards_claimed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT UNIQUE NOT NULL,
+      category TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      name_en TEXT NOT NULL, name_sw TEXT NOT NULL, name_zh TEXT NOT NULL,
+      desc_en TEXT NOT NULL, desc_sw TEXT NOT NULL, desc_zh TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS variants (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      label_en TEXT NOT NULL, label_sw TEXT NOT NULL, label_zh TEXT NOT NULL,
+      price_kes INTEGER NOT NULL CHECK (price_kes >= 0),
+      stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0)
+    );
+    CREATE TABLE IF NOT EXISTS promotions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      pct INTEGER NOT NULL CHECK (pct BETWEEN 1 AND 90),
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      total_kes INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id),
+      variant_id INTEGER NOT NULL REFERENCES variants(id),
+      qty INTEGER NOT NULL CHECK (qty > 0),
+      unit_price_kes INTEGER NOT NULL,
+      is_free INTEGER NOT NULL DEFAULT 0
+    );
+    -- Progress toward a reward, per user and product.
+    CREATE TABLE IF NOT EXISTS progress (
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      product_id INTEGER NOT NULL REFERENCES products(id),
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, product_id)
+    );
+    -- Ensures a referred person counts only once per product for their referrer.
+    CREATE TABLE IF NOT EXISTS referral_credits (
+      referrer_id INTEGER NOT NULL REFERENCES users(id),
+      referred_id INTEGER NOT NULL REFERENCES users(id),
+      product_id INTEGER NOT NULL REFERENCES products(id),
+      PRIMARY KEY (referrer_id, referred_id, product_id)
+    );
+    CREATE TABLE IF NOT EXISTS invites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      referrer_id INTEGER NOT NULL REFERENCES users(id),
+      email TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  // Additive upgrades; existing orders and inventory are retained.
+  const add = (table, column, spec) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(x => x.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${spec}`); return true;
+    }
+    return false;
+  };
+  db.transaction(() => {
+    add('orders','payment_status',"TEXT NOT NULL DEFAULT 'legacy'");
+    add('orders','status',"TEXT NOT NULL DEFAULT 'confirmed'");
+    add('orders','delivery',"TEXT NOT NULL DEFAULT ''");
+    add('orders','payment_ref','TEXT');
+    add('orders','request_key','TEXT');
+    add('orders','confirmed_by','INTEGER');
+    add('orders','confirmed_at','TEXT');
+    add('products','image_url',"TEXT NOT NULL DEFAULT ''");
+    add('promotions','starts_at','TEXT'); add('promotions','ends_at','TEXT');
+    const fresh = add('progress','own_count','INTEGER NOT NULL DEFAULT 0');
+    add('progress','ref_count','INTEGER NOT NULL DEFAULT 0');
+    if (fresh) db.exec(`CREATE TABLE IF NOT EXISTS legacy_progress AS SELECT * FROM progress WHERE count>0; CREATE TABLE IF NOT EXISTS legacy_referral_credits AS SELECT * FROM referral_credits; DELETE FROM referral_credits; UPDATE progress SET count=0,own_count=0,ref_count=0;`); // quarantine unverified legacy credits
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS order_request_key ON orders(user_id,request_key) WHERE request_key IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS confirmed_payment_ref ON orders(payment_ref) WHERE payment_status='paid' AND payment_ref IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS product_rules (product_id INTEGER PRIMARY KEY REFERENCES products(id), required INTEGER, reward_units INTEGER, enabled INTEGER, own_counts INTEGER);
+      CREATE TABLE IF NOT EXISTS reward_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, product_id INTEGER NOT NULL, order_id INTEGER NOT NULL REFERENCES orders(id), kind TEXT NOT NULL, units INTEGER NOT NULL, created_at TEXT DEFAULT (datetime('now')));
+      CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));`);
+  })();
+  return db;
+}
+
+const DEFAULT_SETTINGS = {
+  required: '3',       // successful referral purchases per reward
+  reward_units: '1',   // free bottles per reward
+  max_rewards: '3',    // 0 = unlimited
+  own_counts: '1',     // own purchases count toward progress
+  enabled: '1',
+  mixed: '0',
+  payment_instructions: '',        // program on/off
+};
+
+function getSettings(db) {
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const map = Object.assign({}, DEFAULT_SETTINGS, Object.fromEntries(rows.map(r => [r.key, r.value])));
+  return {
+    required: +map.required,
+    rewardUnits: +map.reward_units,
+    maxRewards: +map.max_rewards,
+    ownCounts: map.own_counts === '1',
+    enabled: map.enabled === '1',
+    mixed: map.mixed === '1',
+    paymentInstructions: map.payment_instructions,
+  };
+}
+
+function setSettings(db, s) {
+  const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  const tx = db.transaction(() => {
+    for (const [field,key,min,max] of [['required','required',1,100],['rewardUnits','reward_units',1,50],['maxRewards','max_rewards',0,1000]]) {
+      if (s[field] !== undefined) { if (!Number.isInteger(s[field]) || s[field]<min || s[field]>max) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run(key,String(s[field])); }
+    }
+    for (const [field,key] of [['ownCounts','own_counts'],['enabled','enabled'],['mixed','mixed']]) {
+      if (s[field] !== undefined) { if(typeof s[field] !== 'boolean') throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run(key,s[field]?'1':'0'); }
+    }
+    if (s.paymentInstructions !== undefined) { if(typeof s.paymentInstructions !== 'string' || s.paymentInstructions.length>1000) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run('payment_instructions',s.paymentInstructions.trim()); }
+  });
+  tx();
+}
+
+function newReferralCode(db, name) {
+  const base = (name.replace(/[^a-z]/gi, '').slice(0, 3) || 'CH').toUpperCase();
+  for (;;) {
+    const code = base + crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 4);
+    if (!db.prepare('SELECT 1 FROM users WHERE referral_code = ?').get(code)) return code;
+  }
+}
+
+function seed(db) {
+  const hasProducts = db.prepare('SELECT COUNT(*) AS n FROM products').get().n > 0;
+  const products = [
+    ['shower-gel', 'personal', 'Shower Gel', 'Gel ya Kuoga', '沐浴露', 'Luxurious, naturally derived shower gel.', 'Gel ya kuoga ya kifahari, yenye viambato asili.', '奢华、天然成分的沐浴露。'],
+    ['shampoo', 'personal', 'Shampoo', 'Shampoo', '洗发水', 'Cleanses, strengthens and adds shine.', 'Husafisha, huimarisha na kuongeza mng\'ao.', '清洁、强韧并增添光泽。'],
+    ['handwash', 'personal', 'Handwash', 'Sabuni ya Mikono', '洗手液', 'Gentle handwash that moisturises.', 'Sabuni ya mikono laini inayolainisha ngozi.', '温和保湿的洗手液。'],
+    ['laundry', 'household', 'Laundry Detergent', 'Sabuni ya Kufulia', '洗衣液', 'Removes tough stains, kind to fabrics.', 'Huondoa madoa magumu, laini kwa nguo.', '去除顽固污渍，对织物温和。'],
+    ['dishwash', 'household', 'Dishwashing Liquid', 'Sabuni ya Vyombo', '洗碗液', 'Concentrated formula that cuts grease.', 'Mchanganyiko uliokolezwa unaoondoa mafuta.', '浓缩配方，去油力强。'],
+    ['interior', 'automotive', 'Interior Cleaner', 'Kisafishaji cha Ndani ya Gari', '汽车内饰清洁剂', 'Safe on leather, fabric and plastic.', 'Salama kwa ngozi, kitambaa na plastiki.', '适用于皮革、织物和塑料。'],
+    ['tire-wax', 'automotive', 'Tire Wax', 'Wax ya Matairi', '轮胎蜡', 'Deep shine with UV protection.', 'Mng\'ao wa kina na kinga dhidi ya UV.', '深层光泽，防紫外线。'],
+    ['windshield', 'automotive', 'Windshield Washer Fluid', 'Kimiminika cha Kioo cha Mbele', '挡风玻璃清洗液', 'Removes bugs, grime and road film.', 'Huondoa wadudu, uchafu na vumbi la barabarani.', '去除虫迹、污垢和路面薄膜。'],
+  ];
+  const insP = db.prepare(`INSERT INTO products (slug, category, name_en, name_sw, name_zh, desc_en, desc_sw, desc_zh)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insV = db.prepare(`INSERT INTO variants (product_id, label_en, label_sw, label_zh, price_kes, stock)
+                           VALUES (?, ?, ?, ?, ?, ?)`);
+  const tx = db.transaction(() => {
+    for (const p of products) {
+      const id = insP.run(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]).lastInsertRowid;
+      insV.run(id, 'Small (500 ml)', 'Ndogo (500 ml)', '小号 (500 ml)', 650, 50);
+      insV.run(id, 'Large (1 L)', 'Kubwa (1 L)', '大号 (1 L)', 1100, 40);
+    }
+    setSettings(db, { required: 3, rewardUnits: 1, maxRewards: 3, ownCounts: true, enabled: true });
+  });
+  if (!hasProducts) tx();
+  if (db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) return;
+  // Initial admin account. Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment for production.
+  const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!password || password.length < 12 || !process.env.ADMIN_EMAIL) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before initial startup');
+  db.prepare(`INSERT INTO users (name, email, password_hash, role, referral_code) VALUES (?, ?, ?, 'admin', ?)`)
+    .run('Charm Admin', email, hashPassword(password), newReferralCode(db, 'Admin'));
+}
+
+function productSettings(db, productId) {
+  const s = getSettings(db), p = db.prepare('SELECT * FROM product_rules WHERE product_id=?').get(productId);
+  if (!p) return s;
+  return {...s, required:p.required??s.required, rewardUnits:p.reward_units??s.rewardUnits, enabled:s.enabled && p.enabled!==0, ownCounts:s.ownCounts && p.own_counts!==0};
+}
+module.exports = { productSettings, open, seed, getSettings, setSettings, newReferralCode, DEFAULT_SETTINGS };
