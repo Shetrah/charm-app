@@ -11,7 +11,7 @@ function storageSettings() {
 
 async function saveProductImage({ image, contentType, extension, uploadsDir }) {
   const filename = crypto.randomBytes(16).toString('hex') + extension;
-  const url = process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY
+  const url = process.env.NODE_ENV !== 'test' && (process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY)
     ? storageSettings()
     : null;
 
@@ -40,7 +40,7 @@ async function saveProductImage({ image, contentType, extension, uploadsDir }) {
 
 async function removeProductImage(imageUrl, uploadsDir) {
   if (typeof imageUrl !== 'string' || !imageUrl) return;
-  const settings = process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY
+  const settings = process.env.NODE_ENV !== 'test' && (process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY)
     ? storageSettings()
     : null;
   if (settings) {
