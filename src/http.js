@@ -6,9 +6,9 @@ function express(){
  const app={};
  for(const method of ['get','post','patch','put','delete']) app[method]=(route,...fns)=>layers.push({method:method.toUpperCase(),route,fns});
  app.use=(route,...fns)=>{if(typeof route==='function'){fns.unshift(route);route=null;}layers.push({route,fns});};
- app.listen=(...args)=>http.createServer(async(req,res)=>{
+ app.handle=async(req,res)=>{
   let url;try{url=new URL(req.url,'http://localhost');}catch{return res.writeHead(400).end();}
-  req.query=Object.fromEntries(url.searchParams);req.params={};req.ip=req.socket.remoteAddress;
+  req.query=Object.fromEntries(url.searchParams);req.params={};req.ip=req.socket?.remoteAddress||req.headers['x-forwarded-for']||'unknown';
   res.status=n=>{res.statusCode=n;return res;};res.json=x=>{if(!res.writableEnded){res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify(x));}return res;};
   res.cookie=(k,v,o)=>{res.setHeader('Set-Cookie',`${k}=${v}; Path=/; HttpOnly; SameSite=Lax${o.secure?'; Secure':''}; Max-Age=${Math.floor((o.maxAge||0)/1000)}`);return res;};
   res.clearCookie=(k,o)=>res.cookie(k,'',{...o,maxAge:0});
@@ -30,7 +30,8 @@ function express(){
    for(const l of layers){let params={};if(l.method){if(l.method!==req.method)continue;const a=l.route.split('/'),b=url.pathname.split('/');if(a.length!==b.length||a.some((v,i)=>!v.startsWith(':')&&v!==b[i]))continue;for(let i=0;i<a.length;i++)if(a[i].startsWith(':'))params[a[i].slice(1)]=decodeURIComponent(b[i]);}else if(l.route && url.pathname!==l.route && !url.pathname.startsWith(l.route+'/'))continue;for(const fn of l.fns)stack.push({fn,params});}
    let index=0;const next=async()=>{if(res.writableEnded)return;const layer=stack[index++];if(!layer)return res.status(404).json({error:'not_found'});req.params=layer.params;return layer.fn(req,res,next);};await next();
   }catch(e){console.error(e);if(!res.writableEnded)res.status(500).json({error:'server_error'});}
- }).listen(...args);
+ };
+ app.listen=(...args)=>http.createServer(app.handle).listen(...args);
  return app;
 }
 express.json=()=> (_req,_res,next)=>next();

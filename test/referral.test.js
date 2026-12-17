@@ -9,13 +9,16 @@ process.env.ADMIN_EMAIL = ADMIN.email;
 process.env.ADMIN_PASSWORD = ADMIN.password;
 
 before(async () => {
-  const made = createApp({ dbFile: ':memory:' });
+  const made = await createApp({ dbFile: ':memory:' });
   db = made.db;
   server = made.app.listen(0);
   if(!server.listening) await new Promise(resolve=>server.once('listening',resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => server.close() && db.close());
+after(async () => {
+  await new Promise(resolve => server.close(resolve));
+  await db.close();
+});
 
 // Minimal cookie-aware client.
 function client() {

@@ -3,7 +3,36 @@ const crypto = require('crypto');
 const path = require('path');
 const { hashPassword } = require('./auth');
 
-function open(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'charm.db')) {
+async function open(file) {
+  if (!file && process.env.DATABASE_URL) {
+    const { PostgresDatabase } = require('./postgres');
+    const db = await PostgresDatabase.open(process.env.DATABASE_URL);
+    try {
+      await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`);
+      const migration = require('fs').readFileSync(
+        path.join(__dirname, '..', 'supabase', 'migrations', '001_initial_schema.sql'),
+        'utf8',
+      );
+      await db.transaction(async () => {
+        await db.exec('SELECT pg_advisory_xact_lock(752341902)');
+        const applied = await db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get('001_initial_schema');
+        if (!applied) {
+          await db.exec(migration);
+          await db.prepare('INSERT INTO schema_migrations(version) VALUES (?)').run('001_initial_schema');
+        }
+      })();
+      return db;
+    } catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
+  if (!file && process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is required in production');
+  }
+  file = file || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'charm.db');
   const fs = require('fs');
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
@@ -87,25 +116,25 @@ function open(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', '
     );
   `);
   // Additive upgrades; existing orders and inventory are retained.
-  const add = (table, column, spec) => {
-    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(x => x.name === column)) {
+  const add = async (table, column, spec) => {
+    if (!(await db.prepare(`PRAGMA table_info(${table})`).all()).some(x => x.name === column)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${spec}`); return true;
     }
     return false;
   };
-  db.transaction(() => {
-    add('orders','payment_status',"TEXT NOT NULL DEFAULT 'legacy'");
-    add('orders','status',"TEXT NOT NULL DEFAULT 'confirmed'");
-    add('orders','delivery',"TEXT NOT NULL DEFAULT ''");
-    add('orders','payment_ref','TEXT');
-    add('orders','request_key','TEXT');
-    add('orders','confirmed_by','INTEGER');
-    add('orders','confirmed_at','TEXT');
-    add('products','image_url',"TEXT NOT NULL DEFAULT ''");
-    add('promotions','starts_at','TEXT'); add('promotions','ends_at','TEXT');
-    const fresh = add('progress','own_count','INTEGER NOT NULL DEFAULT 0');
-    add('progress','ref_count','INTEGER NOT NULL DEFAULT 0');
-    if (fresh) db.exec(`CREATE TABLE IF NOT EXISTS legacy_progress AS SELECT * FROM progress WHERE count>0; CREATE TABLE IF NOT EXISTS legacy_referral_credits AS SELECT * FROM referral_credits; DELETE FROM referral_credits; UPDATE progress SET count=0,own_count=0,ref_count=0;`); // quarantine unverified legacy credits
+  await db.transaction(async () => {
+    await add('orders','payment_status',"TEXT NOT NULL DEFAULT 'legacy'");
+    await add('orders','status',"TEXT NOT NULL DEFAULT 'confirmed'");
+    await add('orders','delivery',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','payment_ref','TEXT');
+    await add('orders','request_key','TEXT');
+    await add('orders','confirmed_by','INTEGER');
+    await add('orders','confirmed_at','TEXT');
+    await add('products','image_url',"TEXT NOT NULL DEFAULT ''");
+    await add('promotions','starts_at','TEXT'); await add('promotions','ends_at','TEXT');
+    const fresh = await add('progress','own_count','INTEGER NOT NULL DEFAULT 0');
+    await add('progress','ref_count','INTEGER NOT NULL DEFAULT 0');
+    if (fresh) db.exec(`CREATE TABLE IF NOT EXISTS legacy_progress AS SELECT * FROM progress WHERE count>0; CREATE TABLE IF NOT EXISTS legacy_referral_credits AS SELECT * FROM referral_credits; DELETE FROM referral_credits; UPDATE progress SET count=0,own_count=0,ref_count=0;`);
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS order_request_key ON orders(user_id,request_key) WHERE request_key IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS confirmed_payment_ref ON orders(payment_ref) WHERE payment_status='paid' AND payment_ref IS NOT NULL;
       CREATE TABLE IF NOT EXISTS product_rules (product_id INTEGER PRIMARY KEY REFERENCES products(id), required INTEGER, reward_units INTEGER, enabled INTEGER, own_counts INTEGER);
@@ -125,8 +154,8 @@ const DEFAULT_SETTINGS = {
   payment_instructions: '',        // program on/off
 };
 
-function getSettings(db) {
-  const rows = db.prepare('SELECT key, value FROM settings').all();
+async function getSettings(db) {
+  const rows = await db.prepare('SELECT key, value FROM settings').all();
   const map = Object.assign({}, DEFAULT_SETTINGS, Object.fromEntries(rows.map(r => [r.key, r.value])));
   return {
     required: +map.required,
@@ -139,30 +168,29 @@ function getSettings(db) {
   };
 }
 
-function setSettings(db, s) {
+async function setSettings(db, s) {
   const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-  const tx = db.transaction(() => {
+  const tx = db.transaction(async () => {
     for (const [field,key,min,max] of [['required','required',1,100],['rewardUnits','reward_units',1,50],['maxRewards','max_rewards',0,1000]]) {
-      if (s[field] !== undefined) { if (!Number.isInteger(s[field]) || s[field]<min || s[field]>max) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run(key,String(s[field])); }
+      if (s[field] !== undefined) { if (!Number.isInteger(s[field]) || s[field]<min || s[field]>max) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); await up.run(key,String(s[field])); }
     }
     for (const [field,key] of [['ownCounts','own_counts'],['enabled','enabled'],['mixed','mixed']]) {
-      if (s[field] !== undefined) { if(typeof s[field] !== 'boolean') throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run(key,s[field]?'1':'0'); }
+      if (s[field] !== undefined) { if(typeof s[field] !== 'boolean') throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); await up.run(key,s[field]?'1':'0'); }
     }
-    if (s.paymentInstructions !== undefined) { if(typeof s.paymentInstructions !== 'string' || s.paymentInstructions.length>1000) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); up.run('payment_instructions',s.paymentInstructions.trim()); }
+    if (s.paymentInstructions !== undefined) { if(typeof s.paymentInstructions !== 'string' || s.paymentInstructions.length>1000) throw Object.assign(new Error('invalid_input'),{code:'invalid_input'}); await up.run('payment_instructions',s.paymentInstructions.trim()); }
   });
-  tx();
+  await tx();
 }
 
-function newReferralCode(db, name) {
+async function newReferralCode(db, name) {
   const base = (name.replace(/[^a-z]/gi, '').slice(0, 3) || 'CH').toUpperCase();
   for (;;) {
     const code = base + crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 4);
-    if (!db.prepare('SELECT 1 FROM users WHERE referral_code = ?').get(code)) return code;
+    if (!(await db.prepare('SELECT 1 FROM users WHERE referral_code = ?').get(code))) return code;
   }
 }
 
-function seed(db) {
-  const hasProducts = db.prepare('SELECT COUNT(*) AS n FROM products').get().n > 0;
+async function seed(db) {
   const products = [
     ['shower-gel', 'personal', 'Shower Gel', 'Gel ya Kuoga', '沐浴露', 'Luxurious, naturally derived shower gel.', 'Gel ya kuoga ya kifahari, yenye viambato asili.', '奢华、天然成分的沐浴露。'],
     ['shampoo', 'personal', 'Shampoo', 'Shampoo', '洗发水', 'Cleanses, strengthens and adds shine.', 'Husafisha, huimarisha na kuongeza mng\'ao.', '清洁、强韧并增添光泽。'],
@@ -174,29 +202,32 @@ function seed(db) {
     ['windshield', 'automotive', 'Windshield Washer Fluid', 'Kimiminika cha Kioo cha Mbele', '挡风玻璃清洗液', 'Removes bugs, grime and road film.', 'Huondoa wadudu, uchafu na vumbi la barabarani.', '去除虫迹、污垢和路面薄膜。'],
   ];
   const insP = db.prepare(`INSERT INTO products (slug, category, name_en, name_sw, name_zh, desc_en, desc_sw, desc_zh)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`);
   const insV = db.prepare(`INSERT INTO variants (product_id, label_en, label_sw, label_zh, price_kes, stock)
                            VALUES (?, ?, ?, ?, ?, ?)`);
-  const tx = db.transaction(() => {
-    for (const p of products) {
-      const id = insP.run(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]).lastInsertRowid;
-      insV.run(id, 'Small (500 ml)', 'Ndogo (500 ml)', '小号 (500 ml)', 650, 50);
-      insV.run(id, 'Large (1 L)', 'Kubwa (1 L)', '大号 (1 L)', 1100, 40);
+  const initialize = db.transaction(async () => {
+    if (db.isPostgres) await db.exec('SELECT pg_advisory_xact_lock(752341903)');
+    const hasProducts = (await db.prepare('SELECT COUNT(*) AS n FROM products').get()).n > 0;
+    if (!hasProducts) {
+      for (const p of products) {
+        const id = (await insP.get(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7])).id;
+        await insV.run(id, 'Small (500 ml)', 'Ndogo (500 ml)', '小号 (500 ml)', 650, 50);
+        await insV.run(id, 'Large (1 L)', 'Kubwa (1 L)', '大号 (1 L)', 1100, 40);
+      }
+      await setSettings(db, { required: 3, rewardUnits: 1, maxRewards: 3, ownCounts: true, enabled: true });
     }
-    setSettings(db, { required: 3, rewardUnits: 1, maxRewards: 3, ownCounts: true, enabled: true });
+    if (await db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) return;
+    const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const password = process.env.ADMIN_PASSWORD;
+    if (!password || password.length < 12 || !process.env.ADMIN_EMAIL) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before initial startup');
+    await db.prepare(`INSERT INTO users (name, email, password_hash, role, referral_code) VALUES (?, ?, ?, 'admin', ?)`)
+      .run('Charm Admin', email, hashPassword(password), await newReferralCode(db, 'Admin'));
   });
-  if (!hasProducts) tx();
-  if (db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) return;
-  // Initial admin account. Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment for production.
-  const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD;
-  if (!password || password.length < 12 || !process.env.ADMIN_EMAIL) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before initial startup');
-  db.prepare(`INSERT INTO users (name, email, password_hash, role, referral_code) VALUES (?, ?, ?, 'admin', ?)`)
-    .run('Charm Admin', email, hashPassword(password), newReferralCode(db, 'Admin'));
+  await initialize();
 }
 
-function productSettings(db, productId) {
-  const s = getSettings(db), p = db.prepare('SELECT * FROM product_rules WHERE product_id=?').get(productId);
+async function productSettings(db, productId) {
+  const s = await getSettings(db), p = await db.prepare('SELECT * FROM product_rules WHERE product_id=?').get(productId);
   if (!p) return s;
   return {...s, required:p.required??s.required, rewardUnits:p.reward_units??s.rewardUnits, enabled:s.enabled && p.enabled!==0, ownCounts:s.ownCounts && p.own_counts!==0};
 }
