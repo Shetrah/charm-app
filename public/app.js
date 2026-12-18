@@ -763,8 +763,8 @@ async function adminProducts() {
         <div class="product-variants"><div class="product-section-heading"><h4>${t('admin.variants')}</h4><small>${t('admin.priceAndStock')}</small></div>
           ${p.variants.map(v => `<div class="variant-editor">
             <div class="variant-editor-image" id="image-preview-variant-${v.id}">${v.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(v.imageUrl)}" alt="" loading="lazy">` : icon(productIcon(p), 26)}</div>
-            <strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label>
-            <label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label>
+            <strong>${esc(v.label)}</strong><label class="variant-price">${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label>
+            <label class="variant-stock">${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label>
             <label class="variant-image-upload">${t('admin.variantImageUpload')}<input name="variantImage-${v.id}" type="file" accept="image/png,image/jpeg,image/webp" data-preview="variant-${v.id}" data-variant-image-file></label>
             <button type="button" class="ghost danger variant-delete-button" data-act="deleteVariant" data-id="${p.id}" data-variant-id="${v.id}">${t('admin.delete')}</button>
           </div>`).join('')}
