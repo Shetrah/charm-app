@@ -445,10 +445,11 @@ async function createApp() {
     const referrals = checkDb(allReferrals);
     const progress = checkDb(progressRows);
     const productIds = [...new Set(progress.map(row => row.product_id))];
+    const productNameColumn = { en: 'name_en', sw: 'name_sw', zh: 'name_zh' }[langOf(req)];
     const products = productIds.length
-      ? checkDb(await db.from('products').select('id,name_en').in('id', productIds))
+      ? checkDb(await db.from('products').select(`id,${productNameColumn}`).in('id', productIds))
       : [];
-    const productById = new Map(products.map(product => [product.id, product.name_en]));
+    const productById = new Map(products.map(product => [product.id, product[productNameColumn]]));
     const referralsByUser = new Map();
     for (const referral of referrals) referralsByUser.set(referral.referred_by, (referralsByUser.get(referral.referred_by) || 0) + 1);
     const progressByUser = new Map();

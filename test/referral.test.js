@@ -173,6 +173,22 @@ test('admin endpoints reject customers and accept the admin', async () => {
   assert.equal((await admin('GET', '/api/admin/summary')).status, 200);
 });
 
+test('admin order and customer product labels follow the requested language', async () => {
+  const buyer = await newCustomer();
+  const product = await variantsOf(buyer.c, 'shower-gel');
+  await buyer.c('POST', '/api/orders', { lines: [{ variantId: product.variants[0].id, qty: 1 }] });
+  const admin = client();
+  assert.equal((await admin('POST', '/api/auth/login', ADMIN)).status, 200);
+
+  const customers = await admin('GET', '/api/admin/customers?lang=sw');
+  const customer = customers.data.customers.find(entry => entry.id === buyer.user.id);
+  assert.equal(customer.progress[0].name, db.prepare('SELECT name_sw FROM products WHERE id = ?').get(product.id).name_sw);
+
+  const orders = await admin('GET', '/api/admin/orders?lang=sw');
+  assert.equal(orders.data.orders[0].items[0].productName,
+    db.prepare('SELECT name_sw FROM products WHERE id = ?').get(product.id).name_sw);
+});
+
 test('invitations validate addresses and send for each recipient', async () => {
   const u = await newCustomer();
   const bad = await u.c('POST', '/api/referrals/invite', { emails: ['not-an-email'] });

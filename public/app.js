@@ -50,6 +50,7 @@ let heroIndex = 0, heroTimer = null, adminProductQuery = '';
 const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let lang = localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
 if (!['en', 'sw', 'zh'].includes(lang)) lang = 'en';
+let hasSavedLanguage = ['en', 'sw', 'zh'].includes(localStorage.getItem('charm_lang'));
 const t = (key, vars = {}) => {
   let s = (I18N[lang] && I18N[lang][key]) ?? (I18N.en && I18N.en[key]) ?? key;
   for (const k in vars) s = s.replace(`{${k}}`, vars[k]);
@@ -115,13 +116,23 @@ function renderChrome() {
   const primaryLinks = links.filter(([key]) => ['home', 'shop', 'cart', 'account'].includes(key));
   const nav = document.getElementById('nav');
   nav.hidden = isAdmin;
+  nav.setAttribute('aria-label', t('nav.primary'));
   nav.innerHTML = isAdmin ? '' : links.map(([k, href, label, iconName]) =>
     `<a href="${href}" class="${route === k ? 'on' : ''}">${icon(iconName, 17)}<span>${esc(label)}</span></a>`).join('');
-  document.getElementById('tabbar').innerHTML = isAdmin ? '' : primaryLinks.map(([k, href, label, iconName]) =>
+  const adminContext = document.getElementById('admin-topbar-context');
+  adminContext.hidden = !isAdmin;
+  adminContext.innerHTML = isAdmin
+    ? `${icon('settings', 18)}<span><b>${t('admin.title')}</b><small>${t('admin.systemWorkspace')}</small></span>`
+    : '';
+  const tabbar = document.getElementById('tabbar');
+  tabbar.setAttribute('aria-label', t('nav.primary'));
+  tabbar.innerHTML = isAdmin ? '' : primaryLinks.map(([k, href, label, iconName]) =>
     `<a href="${href}" class="${route === k ? 'on' : ''}"><span class="i">${icon(iconName, 19)}</span>${esc(label.replace(/ \(\d+\)$/, ''))}</a>`).join('');
+  document.querySelector('.brand').setAttribute('aria-label', t('nav.home'));
+  document.getElementById('lang').setAttribute('aria-label', t('lang.label'));
   document.getElementById('lang').value = lang;
   document.documentElement.lang = lang;
-  document.title = `Charm 魅力 · ${t('nav.' + route) || ''}`.trim();
+  document.title = `Charm · ${t('nav.' + route) || ''}`.trim();
 }
 
 function currentRoute() {
@@ -574,6 +585,14 @@ function adminFrame(tab, body) {
     <section class="admin-workspace">
       <header class="admin-workspace-header"><div><p class="eyebrow">${t('admin.systemWorkspace')}</p><h1>${labels[cur]}</h1><p>${t('admin.workspaceIntro')}</p></div><span class="admin-user-chip">${icon('user',17)}${esc(state.user?.name || state.user?.email || t('admin.title'))}</span></header>
       <div class="admin-page-content" data-admin-page="${cur}">${body}</div>
+      <footer class="admin-portal-footer">
+        <p>${t('admin.footerNote')}</p>
+        <nav aria-label="${t('admin.footerNavigation')}">
+          <a href="#/home">${icon('store',16)}${t('admin.viewStore')}</a>
+          <a href="#/faq">${icon('help',16)}${t('nav.faq')}</a>
+        </nav>
+        <small>${t('footer.copyright', { year: new Date().getFullYear() })}</small>
+      </footer>
     </section>
   </div>`;
 }
@@ -692,6 +711,7 @@ function updateRewardSimulator(root) {
 async function adminProducts() {
   const { products } = await api('GET', `/api/admin/products?lang=${lang}`);
   const matches = products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(adminProductQuery));
+  const otherLanguages = ['en', 'sw', 'zh'].filter(language => language !== lang);
   const create = `<section class="admin-product-tools">
       <div class="page-head"><div><p class="eyebrow">${t('admin.productManagement')}</p><h2>${t('admin.productCatalog')}</h2><p class="muted">${t('admin.productCatalogHint')}</p></div>
         <button type="button" class="primary add-product-button" data-act="openAddProduct">${icon('plus')}${t('admin.addProduct')}</button>
@@ -731,14 +751,17 @@ async function adminProducts() {
           <small>${t('admin.imageHint')}</small>
         </div>
         <div class="product-edit-fields">
-          <label>${t('auth.name')} · EN<input name="name-en" value="${esc(p.names.en)}" required maxlength="100"></label>
-          <label>${t('auth.name')} · SW<input name="name-sw" value="${esc(p.names.sw)}" required maxlength="100"></label>
-          <label>${t('auth.name')} · ZH<input name="name-zh" value="${esc(p.names.zh)}" required maxlength="100"></label>
+          <label>${t('auth.name')}<input name="name-${lang}" value="${esc(p.names[lang])}" required maxlength="100"></label>
           <label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}" ${p.category===c?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label>
-          <label class="product-description-field">${t('admin.description')} · EN<textarea name="description-en" maxlength="2000">${esc(p.descriptions.en)}</textarea></label>
-          <label class="product-description-field">${t('admin.description')} · SW<textarea name="description-sw" maxlength="2000">${esc(p.descriptions.sw)}</textarea></label>
-          <label class="product-description-field">${t('admin.description')} · ZH<textarea name="description-zh" maxlength="2000">${esc(p.descriptions.zh)}</textarea></label>
+          <label class="product-description-field">${t('admin.description')}<textarea name="description-${lang}" maxlength="2000">${esc(p.descriptions[lang])}</textarea></label>
         </div>
+        <details class="product-translations">
+          <summary>${t('admin.otherTranslations')}<small>${t('admin.otherTranslationsHint')}</small></summary>
+          <div class="product-edit-fields">
+            ${otherLanguages.map(language => `<label>${t('auth.name')} — ${t(`admin.language.${language}`)}<input name="name-${language}" value="${esc(p.names[language])}" required maxlength="100"></label>`).join('')}
+            ${otherLanguages.map(language => `<label class="product-description-field">${t('admin.description')} — ${t(`admin.language.${language}`)}<textarea name="description-${language}" maxlength="2000">${esc(p.descriptions[language])}</textarea></label>`).join('')}
+          </div>
+        </details>
         <div class="product-variants"><div class="product-section-heading"><h4>${t('admin.variants')}</h4><small>${t('admin.priceAndStock')}</small></div>
           ${p.variants.map(v => `<div class="variant-editor"><strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label><label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label></div>`).join('')}
         </div>
@@ -756,17 +779,17 @@ async function adminPromos() {
       <div class="grid2"><label>${t('admin.promoProduct')}<select name="productId">${products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
       <label>${t('admin.pct')}<input name="pct" type="number" min="1" max="90" value="10"></label></div>
       <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div><div><button class="primary">${t('admin.addPromo')}</button></div></form>
-    <div class="table"><table><tbody>${promotions.map(x => `<tr><td><b>${esc(name(x.product_id))}</b> · ${x.pct}%<br><small>${x.starts_at?esc(new Date(x.starts_at).toLocaleString()):'—'} → ${x.ends_at?esc(new Date(x.ends_at).toLocaleString()):'—'}</small></td>
+    <div class="table"><table><tbody>${promotions.map(x => `<tr><td><b>${esc(name(x.product_id))}</b> · ${x.pct}%<br><small>${x.starts_at?esc(new Date(x.starts_at).toLocaleString(LOCALE_TAG[lang])):'—'} → ${x.ends_at?esc(new Date(x.ends_at).toLocaleString(LOCALE_TAG[lang])):'—'}</small></td>
       <td>${x.active ? `<span class="badge ok">${t('admin.live')}</span>` : `<span class="badge off">${t('admin.paused')}</span>`}</td>
       <td style="text-align:right"><button class="ghost" data-act="promo" data-id="${x.id}" data-on="${x.active ? 0 : 1}">${x.active ? t('admin.pause') : t('admin.start')}</button>
       <button class="ghost danger" data-act="promoDel" data-id="${x.id}">${t('admin.delete')}</button></td></tr>`).join('') || `<tr><td class="muted">—</td></tr>`}</tbody></table></div>`;
 }
 async function adminOrders() {
-  const { orders } = await api('GET', '/api/admin/orders');
+  const { orders } = await api('GET', `/api/admin/orders?lang=${lang}`);
   return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><p>${o.items.map(i=>`${i.qty}× ${esc(i.productName)} · ${esc(i.variantLabel)} ${i.isFree?t('acc.free'):''}`).join('<br>')}</p><p class="muted">${esc(o.delivery||'—')}</p>${o.paymentStatus==='pending'?`<form class="form" data-form="confirmPayment" data-id="${o.id}"><p class="muted">${t('admin.verify')}</p><div class="grid2"><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required></label><label>${t('admin.amount')}<input type="number" name="amount" required min="1"></label></div><button class="primary">${t('admin.confirmPayment')}</button><button type="button" data-act="adminStatus" data-id="${o.id}" data-status="cancelled">${t('order.cancel')}</button></form>`:({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]?`<button data-act="adminStatus" data-id="${o.id}" data-status="${{confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]}">${t('status.'+({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]))}</button>`:'')}</article>`).join('')||t('acc.noOrders')}</div>`;
 }
 async function adminCustomers() {
-  const { customers } = await api('GET', '/api/admin/customers');
+  const { customers } = await api('GET', `/api/admin/customers?lang=${lang}`);
   return `<div class="table"><table><thead><tr><th>${t('admin.customer')}</th><th>${t('admin.code')}</th><th>${t('admin.referrer')}</th><th>${t('admin.referrals')}</th><th>${t('admin.progress')}</th><th>${t('admin.claimed')}</th></tr></thead><tbody>
     ${customers.map(c => `<tr><td><b>${esc(c.name)}</b><br><small>${esc(c.email)}</small></td><td>${esc(c.code)}</td><td>${esc(c.referrer || '—')}</td><td>${c.referredCount}</td>
       <td>${c.progress.map(p => `${esc(p.name)}: ${p.count}/${c.required}`).join('<br>') || '—'}</td><td>${c.rewardsClaimed}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">—</td></tr>`}
@@ -966,10 +989,11 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);Promise.resolve(FORMS[name](f)).finally(()=>{delete f.dataset.busy;buttons.forEach(b=>b.disabled=false);});
 });
 document.getElementById('lang').addEventListener('change', async e => {
-  lang = e.target.value; localStorage.setItem('charm_lang', lang);
+  lang = e.target.value; hasSavedLanguage = true; localStorage.setItem('charm_lang', lang);
   await loadLang(lang);
-  if (state.user) api('PATCH', '/api/me', { lang }).catch(() => {});
-  render();
+  if (state.user) api('PATCH', '/api/me', { lang })
+    .catch(error => console.error('Unable to save language preference:', error));
+  render().catch(fail);
 });
 document.addEventListener('input',e=>{
   const productSearch = e.target.closest('[data-product-search]');
@@ -1027,7 +1051,12 @@ window.addEventListener('hashchange', ()=>render().catch(fail));
   try { state.user = (await api('GET', '/api/me')).user; }
   catch (error) { state.apiIssue = error.message; }
   state.meLoaded = true;
-  if (state.user?.lang && state.user.lang !== lang) { lang = state.user.lang; localStorage.setItem('charm_lang', lang); await loadLang(lang); }
+  if (!hasSavedLanguage && ['en', 'sw', 'zh'].includes(state.user?.lang) && state.user.lang !== lang) {
+    lang = state.user.lang;
+    localStorage.setItem('charm_lang', lang);
+    hasSavedLanguage = true;
+    await loadLang(lang);
+  }
   if (!location.hash) location.hash = state.user?.role === 'admin' ? '#/admin' : '#/home';
   render().catch(error => {
     const app = document.getElementById('app');

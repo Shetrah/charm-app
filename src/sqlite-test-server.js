@@ -269,13 +269,14 @@ async function createApp({ dbFile } = {}) {
 
   app.get('/api/admin/customers', requireAdmin, handle(async (req, res) => {
     const s = await db0.getSettings(db);
+    const productNameColumn = { en: 'name_en', sw: 'name_sw', zh: 'name_zh' }[langOf(req)];
     const users = await db.prepare(`SELECT u.*, r.name AS referrer FROM users u LEFT JOIN users r ON r.id = u.referred_by
                               WHERE u.role = 'customer' ORDER BY u.id DESC LIMIT 500`).all();
     const customers = await Promise.all(users.map(async u => ({
       id: u.id, name: u.name, email: u.email, code: u.referral_code, referrer: u.referrer,
       referredCount: (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE referred_by = ?').get(u.id)).n,
       rewardsClaimed: u.rewards_claimed, required: s.required,
-      progress: await db.prepare(`SELECT p.name_en AS name, pr.count FROM progress pr JOIN products p ON p.id = pr.product_id
+      progress: await db.prepare(`SELECT p.${productNameColumn} AS name, pr.count FROM progress pr JOIN products p ON p.id = pr.product_id
                             WHERE pr.user_id = ? AND pr.count > 0`).all(u.id),
     })));
     res.json({ customers });
