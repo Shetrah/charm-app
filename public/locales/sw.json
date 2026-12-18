@@ -499,5 +499,6 @@
   "loyalty.recordRefund": "Rekodi marejesho",
   "loyalty.refundReason": "Weka sababu ya kurekodi marejesho haya:",
   "loyalty.refundConfirm": "Thibitisha kuwa marejesho ya malipo ya nje yamekamilika. Hatua hii hurekodi marejesho na kurekebisha pointi; haitumi pesa.",
-  "loyalty.refundRecorded": "Marejesho yamerekodiwa. Kamilisha au thibitisha marejesho kupitia mtoa huduma wa malipo kivyake."
+  "loyalty.refundRecorded": "Marejesho yamerekodiwa. Kamilisha au thibitisha marejesho kupitia mtoa huduma wa malipo kivyake.",
+  "common.processing": "Inachakata…"
 }

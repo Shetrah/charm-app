@@ -16,6 +16,7 @@ const ICONS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a13.8 13.8 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7a10.7 10.7 0 0 0 2.1-.2"/>',
@@ -41,6 +42,28 @@ const productIcon = product => ({
   laundry: 'droplet', dishwash: 'droplet', interior: 'car', 'tire-wax': 'car', windshield: 'car',
 }[product.slug] || 'box');
 const validProductImage = file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 4 * 1024 * 1024;
+function imageUploadField(name, previewId, label, { variant = false } = {}) {
+  const variantAttribute = variant ? 'data-variant-image-file' : '';
+  return `<div class="magnetic-upload-field${variant ? ' variant-image-upload' : ''}">
+    <span class="magnetic-upload-label">${esc(label)}</span>
+    <div class="magnetic-drop-zone" data-magnetic-drop-zone>
+      <input class="magnetic-file-input" aria-label="${esc(label)}" name="${esc(name)}" type="file" accept="image/png,image/jpeg,image/webp" data-preview="${esc(previewId)}" ${variantAttribute}>
+      <button class="magnetic-drop-trigger" type="button" data-drop-trigger>
+        <span class="magnetic-drop-icon">${icon('upload', 21)}</span>
+        <span class="magnetic-drop-copy"><b>${t('upload.dropTitle')}</b><small>${t('upload.browse')} · ${t('admin.imageHint')}</small></span>
+      </button>
+      <div class="magnetic-file-ready" data-drop-ready hidden>
+        <span class="magnetic-file-check">${icon('check', 18)}</span>
+        <span class="magnetic-file-meta"><b data-drop-name></b><small data-drop-size></small></span>
+        <span class="magnetic-file-actions">
+          <button type="button" class="ghost" data-drop-trigger>${t('upload.replace')}</button>
+          <button type="button" class="ghost danger" data-drop-clear>${t('upload.remove')}</button>
+        </span>
+      </div>
+      <p class="magnetic-upload-error" data-drop-error role="alert" hidden></p>
+    </div>
+  </div>`;
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- i18n ----------
@@ -585,7 +608,7 @@ async function accountView() {
     <small>${t('acc.code')}</small><br>
     <span class="code">${esc(ref.code)}</span>
     <div class="share-row">
-      <button class="primary" data-act="copy" data-text="${esc(ref.code)}">${t('acc.copy')}</button>
+      <button class="primary dynamic-button" data-act="copy" data-text="${esc(ref.code)}"><span class="button-content" data-button-content>${icon('copy', 16)}<span>${t('acc.copy')}</span></span></button>
       <button data-act="share" data-text="${esc(ref.link)}">${t('acc.share')}</button>
     </div>
     <p class="muted" style="margin:14px 0 0">${t(ref.mixed?'acc.ruleMixed':'acc.ruleSeparate', { n: ref.required, units: ref.rewardUnits })} ${ref.maxRewards?` · ${t('acc.cap',{n:ref.maxRewards})}`:''}</p>
@@ -899,8 +922,7 @@ async function adminProducts() {
           <div class="new-product-image">
             <div class="image-preview" id="image-preview-new">${icon('box', 32)}</div>
             <label>${t('admin.image')}<input name="imageUrl" type="url" placeholder="https://..."></label>
-            <label>${t('admin.imageUpload')}<input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp" data-preview="new"></label>
-            <small>${t('admin.imageHint')}</small>
+            ${imageUploadField('imageFile', 'new', t('admin.imageUpload'))}
           </div>
           <button class="primary">${icon('plus', 18)}${t('admin.addProduct')}</button>
         </form>
@@ -916,8 +938,7 @@ async function adminProducts() {
         </div>
         <div class="product-image-fields">
           <label>${t('admin.image')}<input name="imageUrl" type="url" value="${esc(p.imageUrl || '')}" placeholder="https://..."></label>
-          <label>${t('admin.imageUpload')}<input name="imageFile" type="file" accept="image/png,image/jpeg,image/webp" data-preview="${p.id}"></label>
-          <small>${t('admin.imageHint')}</small>
+          ${imageUploadField('imageFile', String(p.id), t('admin.imageUpload'))}
         </div>
         <div class="product-edit-fields">
           <label>${t('auth.name')}<input name="name-${lang}" value="${esc(p.names[lang])}" required maxlength="100"></label>
@@ -930,7 +951,7 @@ async function adminProducts() {
             <div class="variant-editor-image" id="image-preview-variant-${v.id}">${v.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(v.imageUrl)}" alt="" loading="lazy">` : icon(productIcon(p), 26)}</div>
             <strong>${esc(v.label)}</strong><label class="variant-price">${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label>
             <label class="variant-stock">${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label>
-            <label class="variant-image-upload">${t('admin.variantImageUpload')}<input name="variantImage-${v.id}" type="file" accept="image/png,image/jpeg,image/webp" data-preview="variant-${v.id}" data-variant-image-file></label>
+            ${imageUploadField(`variantImage-${v.id}`, `variant-${v.id}`, t('admin.variantImageUpload'), { variant: true })}
             <button type="button" class="ghost danger variant-delete-button" data-act="deleteVariant" data-id="${p.id}" data-variant-id="${v.id}">${t('admin.delete')}</button>
           </div>`).join('')}
         </div>
@@ -1309,6 +1330,42 @@ const FORMS = {
   },
 };
 
+// Shared dynamic button feedback, adapted from the supplied DynamicButton.
+function buttonFeedback(button, label, symbol) {
+  const original = button.innerHTML;
+  const disabled = button.disabled;
+  const previousBusy = button.getAttribute('aria-busy');
+  const full = button.classList.contains('block') || button.offsetWidth >= button.parentElement?.clientWidth;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const originalWidth = button.style.width;
+  function update(text, glyph) {
+    const before = button.getBoundingClientRect().width;
+    button.classList.add('dynamic-button');
+    button.innerHTML = `<span class="dynamic-button-content">${glyph ? icon(glyph, 15) : ''}<span>${esc(text)}</span></span>`;
+    if (!full) {
+      button.style.width = 'auto';
+      const after = button.getBoundingClientRect().width;
+      button.animate([{width: `${before}px`}, {width: `${after}px`}], {duration: reduced ? 0 : 260, easing: 'cubic-bezier(.23,1,.32,1)'});
+    }
+  }
+  update(label, symbol);
+  return () => {
+    if (!button.isConnected) return;
+    button.innerHTML = original;
+    button.style.width = originalWidth;
+    button.classList.remove('dynamic-button');
+    button.disabled = disabled;
+    if (previousBusy === null) button.removeAttribute('aria-busy');
+    else button.setAttribute('aria-busy', previousBusy);
+  };
+}
+function busyButton(button) {
+  const restore = buttonFeedback(button, t('common.processing'), 'history');
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  return restore;
+}
+
 // Delegated events: works for elements rendered later.
 document.addEventListener('click', e => {
   if (e.target.closest('[data-retry-app]')) {
@@ -1324,25 +1381,21 @@ document.addEventListener('click', e => {
     return;
   }
   const el = e.target.closest('[data-act]');
-  if (!el || el.tagName === 'SELECT') return;
+  if (!el || el.tagName === 'SELECT' || el.disabled) return;
   const fn = ACTIONS[el.dataset.act];
   if (fn) {
     e.preventDefault();
     const result = fn(el.dataset.id, el, e);
     if (el.matches('button') && result && typeof result.then === 'function') {
-      el.disabled = true;
-      el.setAttribute('aria-busy', 'true');
-      result.then(
-        () => { if (el.isConnected) { el.disabled = false; el.removeAttribute('aria-busy'); } },
-        () => { if (el.isConnected) { el.disabled = false; el.removeAttribute('aria-busy'); } },
-      );
+      const restore = busyButton(el);
+      result.then(restore, restore);
     }
   }
 });
 document.addEventListener('submit', e => {
   const name = e.target.dataset.form;
   if (!name || !FORMS[name]) return;
-  e.preventDefault(); const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);Promise.resolve(FORMS[name](f)).finally(()=>{delete f.dataset.busy;buttons.forEach(b=>b.disabled=false);});
+  e.preventDefault(); const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const buttons=[...f.querySelectorAll('button')];const states=buttons.map(b=>b.disabled);const submitter=e.submitter || f.querySelector('button[type=submit], button:not([type])');const restore=submitter ? busyButton(submitter) : ()=>{};buttons.forEach(b=>b.disabled=true);Promise.resolve().then(()=>FORMS[name](f)).finally(()=>{delete f.dataset.busy;restore();buttons.forEach((b,i)=>b.disabled=states[i]);});
 });
 document.getElementById('lang').addEventListener('change', async e => {
   lang = e.target.value; hasSavedLanguage = true; localStorage.setItem('charm_lang', lang);

@@ -308,18 +308,42 @@ button, .btn {
   gap: 8px;
   padding: 10px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 13px;
   background: #fff;
   color: var(--fg);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
-  transition: transform .12s, box-shadow .16s, background .16s;
+  box-shadow: 0 3px 0 rgb(32 27 54 / 13%), 0 6px 12px rgb(34 18 98 / 8%);
+  transform: translateY(0);
+  transition: transform .14s cubic-bezier(.2,.8,.2,1), box-shadow .16s, background .16s;
 }
-button:hover, .btn:hover { box-shadow: 0 6px 16px rgb(34 18 98 / 10%); }
-button:active { transform: scale(.98); }
+button:hover, .btn:hover {
+  box-shadow: 0 4px 0 rgb(32 27 54 / 13%), 0 10px 18px rgb(34 18 98 / 11%);
+  transform: translateY(-1px);
+}
+button:active, .btn:active {
+  box-shadow: 0 1px 0 rgb(32 27 54 / 13%), 0 2px 5px rgb(34 18 98 / 8%);
+  transform: translateY(2px) scale(.985);
+}
 button:disabled { opacity: .56; cursor: not-allowed; }
-button.primary, .btn.primary { border-color: transparent; background: linear-gradient(125deg, var(--brand), #5634ca); color: #fff; box-shadow: 0 7px 18px rgb(50 18 162 / 22%); }
+button.primary, .btn.primary {
+  border-color: transparent;
+  background: linear-gradient(125deg, var(--brand), #5634ca);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--brand-deep), 0 8px 18px rgb(50 18 162 / 22%);
+}
+button.primary:hover, .btn.primary:hover {
+  box-shadow: 0 5px 0 var(--brand-deep), 0 11px 22px rgb(50 18 162 / 26%);
+}
+button.primary:active, .btn.primary:active {
+  box-shadow: 0 1px 0 var(--brand-deep), 0 3px 7px rgb(50 18 162 / 18%);
+}
+button:disabled, button:disabled:hover, button:disabled:active {
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
 button.ghost { background: transparent; }
 button.danger { color: var(--danger); }
 button.block { width: 100%; }
@@ -1020,3 +1044,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--teal); outline-
   .loyalty-admin-row { flex-direction: column; }
   .loyalty-admin-row-actions { width: 100%; justify-content: flex-start; }
 }
+
+/* Shared dynamic action feedback. */
+.dynamic-button { overflow: hidden; white-space: nowrap; }
+.dynamic-button-content { display: inline-flex; align-items: center; justify-content: center; gap: 6px; animation: dynamic-button-enter .18s cubic-bezier(.23,1,.32,1); }
+@keyframes dynamic-button-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .dynamic-button-content { animation: none; } }

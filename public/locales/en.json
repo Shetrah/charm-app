@@ -499,5 +499,6 @@
   "loyalty.recordRefund": "Record refund",
   "loyalty.refundReason": "Enter the reason for recording this refund:",
   "loyalty.refundConfirm": "Confirm the external payment refund has been completed. This action records the refund and reverses loyalty points; it does not send money.",
-  "loyalty.refundRecorded": "Refund recorded. Complete or verify the payment-provider refund separately."
+  "loyalty.refundRecorded": "Refund recorded. Complete or verify the payment-provider refund separately.",
+  "common.processing": "Processing…"
 }
