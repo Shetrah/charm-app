@@ -1396,7 +1396,15 @@ document.addEventListener('error', e => {
   image.remove();
   if (!container.querySelector('img')) container.innerHTML = icon(fallback, container.classList.contains('product-admin-image') ? 36 : container.classList.contains('variant-editor-image') ? 26 : 48);
 }, true);
-window.addEventListener('hashchange', ()=>render().catch(fail));
+function scrollToPageTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+window.addEventListener('hashchange', () => {
+  scrollToPageTop();
+  render().catch(fail);
+});
 
 // ---------- boot ----------
 (async function boot() {
@@ -1412,6 +1420,7 @@ window.addEventListener('hashchange', ()=>render().catch(fail));
     await loadLang(lang);
   }
   if (!location.hash) location.hash = state.user?.role === 'admin' ? '#/admin' : '#/home';
+  scrollToPageTop();
   render().catch(error => {
     const app = document.getElementById('app');
     app.setAttribute('aria-busy', 'false');
