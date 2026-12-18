@@ -173,6 +173,8 @@
   "err.invalid_quantity": "Quantity must be between 1 and 50.",
   "err.empty_cart": "Your cart is empty.",
   "err.bad_credentials": "Email or password is incorrect.",
+  "err.account_profile_conflict": "This login does not match the existing Charm account profile. Use the account's original credentials or contact Charm support.",
+  "err.account_profile_missing": "We couldn't create your Charm account profile. Please contact support.",
   "err.invalid_image": "Choose a PNG, JPEG or WebP image smaller than 5 MB.",
   "err.email_taken": "An account with this email already exists.",
   "err.invalid_input": "Please check the form and try again.",

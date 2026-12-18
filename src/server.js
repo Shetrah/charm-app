@@ -7,6 +7,7 @@ const storage = require('./supabase-storage');
 const { sendReferralInvite } = require('./mailer');
 
 const RULE_ERRORS = new Set([
+  'account_profile_conflict', 'account_profile_missing',
   'bad_credentials', 'duplicate_payment', 'empty_cart', 'forbidden', 'invalid_input',
   'invalid_quantity', 'invalid_referral', 'invalid_transition', 'invalid_variant',
   'email_taken', 'invalid_image', 'not_enough_purchases', 'out_of_stock',

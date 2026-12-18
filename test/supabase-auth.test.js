@@ -18,7 +18,7 @@ function fakeProfileDatabase(profile, legacy = null) {
           return this;
         },
         async maybeSingle() {
-          return { data: columns.startsWith('id,name,email,password_hash') ? legacy : profile, error: null };
+          return { data: columns.includes('password_hash') ? legacy : profile, error: null };
         },
       };
     },
@@ -173,6 +173,124 @@ test('registers new accounts in Supabase Auth and links the returned profile', a
     });
     assert.deepEqual(result.user, profile);
     assert.equal(result.session.access_token, 'access');
+  } finally {
+    db0.openAuth = previous;
+  }
+});
+
+test('creates a customer profile when a valid Supabase Auth user has none', async () => {
+  const profile = {
+    id: 33,
+    name: 'Auth Shopper',
+    email: 'auth-shopper@example.com',
+    role: 'customer',
+    lang: 'sw',
+    referral_code: 'AUT1234',
+  };
+  const db = {
+    from(table) {
+      assert.equal(table, 'users');
+      return {
+        select() { return this; },
+        eq() { return this; },
+        async maybeSingle() { return { data: null, error: null }; },
+      };
+    },
+    async rpc(name, args) {
+      assert.equal(name, 'register_customer_auth');
+      assert.equal(args.p_auth_user_id, 'auth-user-33');
+      assert.equal(args.p_name, profile.name);
+      assert.equal(args.p_email, profile.email);
+      assert.equal(args.p_lang, 'sw');
+      assert.equal(args.p_referral_code, 'AUT1234');
+      assert.equal(args.p_referred_by_code, null);
+      return { data: profile, error: null };
+    },
+  };
+  const previousAuth = db0.openAuth;
+  const previousCode = db0.newReferralCode;
+  db0.newReferralCode = async () => profile.referral_code;
+  db0.openAuth = () => ({
+    auth: {
+      signInWithPassword: async () => ({
+        data: {
+          user: {
+            id: 'auth-user-33',
+            email: profile.email,
+            user_metadata: { name: profile.name, lang: 'sw' },
+          },
+          session: { access_token: 'access', refresh_token: 'refresh' },
+        },
+        error: null,
+      }),
+    },
+  });
+
+  try {
+    const result = await auth.signIn(db, profile.email, 'password-from-auth');
+    assert.deepEqual(result.user, profile);
+    assert.equal(result.session.access_token, 'access');
+  } finally {
+    db0.openAuth = previousAuth;
+    db0.newReferralCode = previousCode;
+  }
+});
+
+test('links an authenticated user to a matching legacy profile without changing its role', async () => {
+  const legacy = {
+    id: 44,
+    auth_user_id: null,
+    password_hash: hashPassword('same-password'),
+  };
+  const profile = {
+    id: legacy.id,
+    name: 'Existing Admin',
+    email: 'existing-admin@example.com',
+    role: 'admin',
+  };
+  let linked = false;
+  const db = {
+    from(table) {
+      assert.equal(table, 'users');
+      let columns;
+      let filter;
+      return {
+        select(value) { columns = value; return this; },
+        eq(field) { filter = field; return this; },
+        async maybeSingle() {
+          if (columns.includes('password_hash')) return { data: legacy, error: null };
+          if (filter === 'auth_user_id') return { data: linked ? profile : null, error: null };
+          return { data: null, error: null };
+        },
+      };
+    },
+    async rpc(name, args) {
+      assert.equal(name, 'link_legacy_auth_user');
+      assert.equal(args.p_user_id, legacy.id);
+      linked = true;
+      return { data: null, error: null };
+    },
+  };
+  const previous = db0.openAuth;
+  db0.openAuth = () => ({
+    auth: {
+      signInWithPassword: async credentials => {
+        assert.equal(credentials.password, 'same-password');
+        return {
+          data: {
+            user: { id: 'auth-user-44', email: profile.email, user_metadata: { name: profile.name } },
+            session: { access_token: 'access', refresh_token: 'refresh' },
+          },
+          error: null,
+        };
+      },
+    },
+  });
+
+  try {
+    const result = await auth.signIn(db, profile.email, 'same-password');
+    assert.deepEqual(result.user, profile);
+    assert.equal(linked, true);
   } finally {
     db0.openAuth = previous;
   }

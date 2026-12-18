@@ -3,6 +3,7 @@ const { verifyPassword } = require('./auth');
 
 const SESSION_DAYS = 30;
 const PROFILE_FIELDS = 'id,name,email,phone,role,lang,referral_code,referred_by,rewards_claimed';
+const LANGUAGES = new Set(['en', 'sw', 'zh']);
 
 function codedError(code, message = code) {
   const error = new Error(message);
@@ -26,14 +27,19 @@ function isAlreadyRegistered(error) {
     /already (registered|exists)/i.test(error?.message || '');
 }
 
-async function profileForAuthUser(db, authUserId) {
+async function findProfileForAuthUser(db, authUserId) {
   const { data, error } = await db.from('users')
     .select(PROFILE_FIELDS)
     .eq('auth_user_id', authUserId)
     .maybeSingle();
   if (error) throw supabaseError(error, 'Unable to load account profile');
-  if (!data) throw codedError('account_profile_missing');
   return data;
+}
+
+async function profileForAuthUser(db, authUserId) {
+  const profile = await findProfileForAuthUser(db, authUserId);
+  if (!profile) throw codedError('account_profile_missing');
+  return profile;
 }
 
 async function linkLegacyAccount(db, userId, authUserId) {
@@ -42,6 +48,57 @@ async function linkLegacyAccount(db, userId, authUserId) {
     p_auth_user_id: authUserId,
   });
   if (error) throw supabaseError(error, 'Unable to link existing account to Supabase Auth');
+}
+
+async function ensureProfileForAuthUser(db, authUser, password) {
+  const linkedProfile = await findProfileForAuthUser(db, authUser.id);
+  if (linkedProfile) return linkedProfile;
+
+  const email = String(authUser.email || '').trim().toLowerCase();
+  if (!email) throw codedError('account_profile_missing');
+
+  const { data: existingProfile, error: existingError } = await db.from('users')
+    .select('id,auth_user_id,password_hash')
+    .eq('email', email)
+    .maybeSingle();
+  if (existingError) throw supabaseError(existingError, 'Unable to find shop profile for Auth account');
+
+  if (existingProfile) {
+    if (existingProfile.auth_user_id === authUser.id) return profileForAuthUser(db, authUser.id);
+    if (existingProfile.auth_user_id || !existingProfile.password_hash ||
+        !verifyPassword(password, existingProfile.password_hash)) {
+      throw codedError('account_profile_conflict');
+    }
+    await linkLegacyAccount(db, existingProfile.id, authUser.id);
+    return profileForAuthUser(db, authUser.id);
+  }
+
+  const metadata = authUser.user_metadata || {};
+  const emailName = email.split('@')[0].replace(/[._+-]+/g, ' ').trim();
+  const name = typeof metadata.name === 'string' && metadata.name.trim().length <= 100
+    ? metadata.name.trim()
+    : (emailName.slice(0, 100) || 'Charm customer');
+  const phone = typeof metadata.phone === 'string' && metadata.phone.length <= 40
+    ? metadata.phone
+    : null;
+  const lang = LANGUAGES.has(metadata.lang) ? metadata.lang : 'en';
+  const referralCode = await db0.newReferralCode(db, name);
+  const { data: profile, error } = await db.rpc('register_customer_auth', {
+    p_auth_user_id: authUser.id,
+    p_name: name,
+    p_email: email,
+    p_phone: phone,
+    p_lang: lang,
+    p_referral_code: referralCode,
+    p_referred_by_code: null,
+  });
+  if (error) {
+    const retryProfile = await findProfileForAuthUser(db, authUser.id);
+    if (retryProfile) return retryProfile;
+    throw supabaseError(error, 'Unable to create shop profile for Auth account');
+  }
+  if (!profile) throw codedError('account_profile_missing');
+  return profile;
 }
 
 async function signInWithClient(authClient, email, password) {
@@ -87,7 +144,7 @@ async function signIn(db, email, password) {
   const authClient = db0.openAuth();
   try {
     const { authUser, session } = await signInWithClient(authClient, email, password);
-    return { user: await profileForAuthUser(db, authUser.id), session };
+    return { user: await ensureProfileForAuthUser(db, authUser, password), session };
   } catch (error) {
     if (!isInvalidCredentials(error)) throw supabaseError(error, 'Supabase Auth sign-in failed');
   }

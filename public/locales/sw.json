@@ -173,6 +173,8 @@
   "err.invalid_quantity": "Idadi lazima iwe kati ya 1 na 50.",
   "err.empty_cart": "Kikapu chako ni tupu.",
   "err.bad_credentials": "Barua pepe au nenosiri si sahihi.",
+  "err.account_profile_conflict": "Kuingia huku hakulingani na wasifu uliopo wa Charm. Tumia taarifa za awali za akaunti au wasiliana na usaidizi wa Charm.",
+  "err.account_profile_missing": "Hatukuweza kuunda wasifu wako wa Charm. Tafadhali wasiliana na usaidizi.",
   "err.invalid_image": "Chagua picha ya PNG, JPEG au WebP iliyo chini ya MB 5.",
   "err.email_taken": "Akaunti yenye barua pepe hii tayari ipo.",
   "err.invalid_input": "Tafadhali kagua fomu na ujaribu tena.",
