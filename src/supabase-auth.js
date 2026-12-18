@@ -143,7 +143,12 @@ async function userFromToken(db, accessToken, refreshToken) {
 
   if (accessToken) {
     const { data, error } = await db.auth.getUser(accessToken);
-    if (error && ![400, 401].includes(error.status)) {
+    const invalidToken = error && (
+      [400, 401].includes(error.status) ||
+      error.code === 'bad_jwt' ||
+      error.code === 'token_not_found'
+    );
+    if (error && !invalidToken) {
       throw supabaseError(error, 'Unable to validate Supabase Auth session');
     }
     if (!error) authUser = data.user;

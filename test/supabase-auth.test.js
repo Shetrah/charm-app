@@ -52,6 +52,18 @@ test('refreshes an expired Supabase access token and resolves the shop profile',
   }
 });
 
+test('treats a legacy custom session cookie as signed out instead of returning an API error', async () => {
+  const db = fakeProfileDatabase(null);
+  db.auth = {
+    getUser: async token => {
+      assert.equal(token, 'old-custom-session-token');
+      return { data: { user: null }, error: { code: 'bad_jwt', status: 403, message: 'invalid JWT' } };
+    },
+  };
+  const result = await auth.userFromToken(db, 'old-custom-session-token', null);
+  assert.deepEqual(result, { user: null, session: null });
+});
+
 test('migrates a verified legacy password into Supabase Auth on first login', async () => {
   const legacy = {
     id: 14,

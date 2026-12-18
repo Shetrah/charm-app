@@ -63,7 +63,7 @@ const when = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString(LOCALE_TAG[
 
 // ---------- state ----------
 let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
-const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart };
+const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null };
 let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('charm_ref') || '';
 if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
 const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
@@ -146,7 +146,8 @@ async function render() {
     if (['home', 'shop', 'cart', 'account'].includes(route.name)) await loadProducts();
   } catch (e) {
     renderChrome();
-    app.innerHTML = `<div class="empty">${icon('box', 42)}<p>${esc(t(e.message))}</p></div>`;
+    app.setAttribute('aria-busy', 'false');
+    app.innerHTML = systemErrorView(e);
     footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
     return;
   }
@@ -164,9 +165,13 @@ async function render() {
   else if (route.name === 'faq') html = faqView();
   else if (route.name === 'admin') html = await adminView(route.params.get('tab') || 'overview');
   else if (route.name !== 'home') html = homeView();
+  if (state.apiIssue && ['login', 'admin'].includes(route.name)) {
+    html += `<div class="system-error" role="alert">${icon('shield', 28)}<p>${esc(t(state.apiIssue))}</p><button class="btn primary" type="button" data-retry-app>${esc(t('system.retry'))}</button></div>`;
+  }
   if (seq === renderSeq) {
     const commit = () => {
       app.dataset.route = route.name;
+      app.setAttribute('aria-busy', 'false');
       app.innerHTML = html;
       footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
       const simulator = app.querySelector('[data-simulator]');
@@ -192,6 +197,11 @@ async function render() {
       }
     }
   }
+}
+
+function systemErrorView(error) {
+  const message = error?.message || 'err.server_error';
+  return `<section class="system-error" role="alert">${icon('shield', 38)}<h1>${esc(t('system.errorTitle'))}</h1><p>${esc(t(message))}</p><button class="btn primary" type="button" data-retry-app>${esc(t('system.retry'))}</button></section>`;
 }
 
 async function loadProducts() {
@@ -819,6 +829,18 @@ const FORMS = {
 
 // Delegated events: works for elements rendered later.
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-retry-app]')) {
+    e.preventDefault();
+    api('GET', '/api/me')
+      .then(result => { state.user = result.user; state.apiIssue = null; })
+      .catch(error => { state.apiIssue = error.message; })
+      .finally(() => render().catch(error => {
+        const app = document.getElementById('app');
+        app.setAttribute('aria-busy', 'false');
+        app.innerHTML = systemErrorView(error);
+      }));
+    return;
+  }
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'SELECT') return;
   const fn = ACTIONS[el.dataset.act];
@@ -886,12 +908,18 @@ window.addEventListener('hashchange', ()=>render().catch(fail));
 
 // ---------- boot ----------
 (async function boot() {
-  await Promise.all([loadLang('en'), loadLang(lang)]);
-  try { state.user = (await api('GET', '/api/me')).user; } catch {}
+  try { await Promise.all([loadLang('en'), loadLang(lang)]); }
+  catch { I18N.en ||= {}; }
+  try { state.user = (await api('GET', '/api/me')).user; }
+  catch (error) { state.apiIssue = error.message; }
   state.meLoaded = true;
   if (state.user?.lang && state.user.lang !== lang) { lang = state.user.lang; localStorage.setItem('charm_lang', lang); await loadLang(lang); }
   if (!location.hash) location.hash = '#/home';
-  render().catch(fail);
+  render().catch(error => {
+    const app = document.getElementById('app');
+    app.setAttribute('aria-busy', 'false');
+    app.innerHTML = systemErrorView(error);
+  });
 })();
 })();
 
