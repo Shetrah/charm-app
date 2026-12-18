@@ -41,7 +41,7 @@ The app connects directly to Supabase using `SUPABASE_URL` and the server-only `
 
 ## Admin features
 
-Open `http://localhost:3000/#/admin` (or the matching deployed site URL) and sign in with an account whose `role` is `admin` in Supabase. Admin access is not exposed as a customer navigation link; customers who open the admin route see only the sign-in form, while successful admin sign-in opens the management portal with separate overview, reward rules, products, promotions, orders, customers and audit pages.
+Open `http://localhost:3000/#/admin` (or the matching deployed site URL) and sign in with an account whose `role` is `admin` in Supabase `public.users`. Signing in through the regular shop login also redirects admins to the portal. The shop profile role—not Supabase Auth user metadata—controls access; customer profiles remain in the customer area. Admin access is not exposed as a customer navigation link; customers who open the admin route see only the sign-in form, while successful admin sign-in opens the management portal with separate overview, reward rules, products, promotions, orders, customers and audit pages.
 
 To grant the first admin, create an account through the storefront's registration page, then run this in Supabase SQL Editor after replacing the email:
 

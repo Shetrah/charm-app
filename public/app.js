@@ -68,6 +68,9 @@ let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage
 if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
 const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
 const saveCart = () => localStorage.setItem('charm_cart', JSON.stringify(state.cart));
+const landingRouteFor = user => user?.role === 'admin'
+  ? '#/admin'
+  : (state.cart.length ? '#/cart' : '#/account');
 
 // ---------- api ----------
 async function api(method, path, body) {
@@ -756,7 +759,7 @@ const FORMS = {
   async login(f) {
     try {
       const r = await api('POST', '/api/auth/login', { email: f.email.value, password: f.password.value });
-      state.user = r.user; state.meLoaded = true; location.hash = r.user.role==='admin'?'#/admin':(state.cart.length?'#/cart':'#/account'); render();
+      state.user = r.user; state.meLoaded = true; location.hash = landingRouteFor(r.user); render();
     } catch (e) { fail(e); }
   },
   async register(f) {
@@ -777,7 +780,7 @@ const FORMS = {
       const r = await api('POST', '/api/auth/login', { email: f.email.value, password: f.password.value });
       state.user = r.user; state.meLoaded = true;
       if (r.user.role !== 'admin') { toast(t('err.forbidden'), true); return; }
-      location.hash = '#/admin'; render();
+      location.hash = landingRouteFor(r.user); render();
     } catch (e) { fail(e); }
   },
   async rules(f) {
@@ -914,7 +917,7 @@ window.addEventListener('hashchange', ()=>render().catch(fail));
   catch (error) { state.apiIssue = error.message; }
   state.meLoaded = true;
   if (state.user?.lang && state.user.lang !== lang) { lang = state.user.lang; localStorage.setItem('charm_lang', lang); await loadLang(lang); }
-  if (!location.hash) location.hash = '#/home';
+  if (!location.hash) location.hash = state.user?.role === 'admin' ? '#/admin' : '#/home';
   render().catch(error => {
     const app = document.getElementById('app');
     app.setAttribute('aria-busy', 'false');
