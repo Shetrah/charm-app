@@ -52,6 +52,7 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
         priceKes: variant.price_kes,
         priceNowKes: effectivePrice(variant.price_kes, pct),
         stock: variant.stock,
+        imageUrl: variant.image_url || '',
       })),
     };
   });
@@ -88,16 +89,19 @@ async function itemsOf(db, orderId, lang) {
   const items = throwIfError(await db.from('order_items').select('*').eq('order_id', orderId));
   if (!items.length) return [];
   const productIds = [...new Set(items.map(item => item.product_id))];
-  const variantIds = [...new Set(items.map(item => item.variant_id))];
+  const variantIds = [...new Set(items.map(item => item.variant_id).filter(id => id != null))];
   const [products, variants] = await Promise.all([
     db.from('products').select('id,name_en,name_sw,name_zh').in('id', productIds),
-    db.from('variants').select('id,label_en,label_sw,label_zh').in('id', variantIds),
+    variantIds.length
+      ? db.from('variants').select('id,label_en,label_sw,label_zh').in('id', variantIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   const productById = new Map(throwIfError(products).map(row => [row.id, row]));
   const variantById = new Map(throwIfError(variants).map(row => [row.id, row]));
   return items.map(item => ({
     productName: pick(lang, 'name', productById.get(item.product_id)),
-    variantLabel: pick(lang, 'label', variantById.get(item.variant_id)),
+    variantLabel: item[`variant_label_${LANGS.includes(lang) ? lang : 'en'}`] ||
+      (variantById.has(item.variant_id) ? pick(lang, 'label', variantById.get(item.variant_id)) : ''),
     qty: item.qty,
     unitPriceKes: item.unit_price_kes,
     isFree: !!item.is_free,

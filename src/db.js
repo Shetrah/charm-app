@@ -44,7 +44,8 @@ async function open(file) {
       product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
       label_en TEXT NOT NULL, label_sw TEXT NOT NULL, label_zh TEXT NOT NULL,
       price_kes INTEGER NOT NULL CHECK (price_kes >= 0),
-      stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0)
+      stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+      image_url TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS promotions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,7 +64,10 @@ async function open(file) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
       product_id INTEGER NOT NULL REFERENCES products(id),
-      variant_id INTEGER NOT NULL REFERENCES variants(id),
+      variant_id INTEGER REFERENCES variants(id) ON DELETE SET NULL,
+      variant_label_en TEXT NOT NULL DEFAULT '',
+      variant_label_sw TEXT NOT NULL DEFAULT '',
+      variant_label_zh TEXT NOT NULL DEFAULT '',
       qty INTEGER NOT NULL CHECK (qty > 0),
       unit_price_kes INTEGER NOT NULL,
       is_free INTEGER NOT NULL DEFAULT 0
@@ -105,6 +109,10 @@ async function open(file) {
     await add('orders','confirmed_by','INTEGER');
     await add('orders','confirmed_at','TEXT');
     await add('products','image_url',"TEXT NOT NULL DEFAULT ''");
+    await add('variants','image_url',"TEXT NOT NULL DEFAULT ''");
+    await add('order_items','variant_label_en',"TEXT NOT NULL DEFAULT ''");
+    await add('order_items','variant_label_sw',"TEXT NOT NULL DEFAULT ''");
+    await add('order_items','variant_label_zh',"TEXT NOT NULL DEFAULT ''");
     await add('promotions','starts_at','TEXT'); await add('promotions','ends_at','TEXT');
     const fresh = await add('progress','own_count','INTEGER NOT NULL DEFAULT 0');
     await add('progress','ref_count','INTEGER NOT NULL DEFAULT 0');

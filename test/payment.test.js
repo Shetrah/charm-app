@@ -43,3 +43,28 @@ test('admin product images require admin access, validate file signatures and se
   assert.deepEqual(Buffer.from(await asset.arrayBuffer()),image);
  } finally {for(const file of savedFiles)if(fs.existsSync(file))fs.unlinkSync(file);}
 });
+test('variant images upload per size and deletion preserves order labels but protects unpaid and final variants',async()=>{
+ const admin=client(),anonymous=client();
+ await admin('POST','/api/auth/login',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD});
+ const shopper=await customer(),product=(await shopper.c('GET','/api/products?lang=sw')).data.products[0];
+ const variant=product.variants[0],image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/qQcAAAAASUVORK5CYII=','base64');
+ assert.equal((await anonymous.binary('PUT',`/api/admin/products/${product.id}/variants/${variant.id}/image`,image,'image/png')).status,403);
+ const uploaded=await admin.binary('PUT',`/api/admin/products/${product.id}/variants/${variant.id}/image`,image,'image/png');
+ assert.equal(uploaded.status,200);assert.match(uploaded.data.imageUrl,/^\/uploads\/[a-f0-9]{32}\.png$/);
+ const imageFile=path.join(__dirname,'..','public','uploads',uploaded.data.imageUrl.slice('/uploads/'.length));
+ try {
+  const order=await shopper.c('POST','/api/orders',{lines:[{variantId:variant.id,qty:1}],delivery:'Pickup',requestKey:'variant-delete-pending'});
+  assert.equal(order.status,201);
+  const blocked=await admin('DELETE',`/api/admin/products/${product.id}/variants/${variant.id}`);
+  assert.equal(blocked.status,409);assert.equal(blocked.data.error,'variant_pending_order');
+  assert.equal((await shopper.c('PATCH',`/api/orders/${order.data.orderId}`,{cancel:true})).status,200);
+  assert.equal((await admin('DELETE',`/api/admin/products/${product.id}/variants/${variant.id}`)).status,200);
+  assert.equal(db.prepare('SELECT variant_id FROM order_items WHERE order_id=?').get(order.data.orderId).variant_id,null);
+  const history=await shopper.c('GET','/api/orders?lang=sw');
+  assert.equal(history.data.orders[0].items[0].variantLabel,variant.label);
+  assert.equal(fs.existsSync(imageFile),false);
+  const remaining=product.variants.find(item=>item.id!==variant.id);
+  const last=await admin('DELETE',`/api/admin/products/${product.id}/variants/${remaining.id}`);
+  assert.equal(last.status,409);assert.equal(last.data.error,'variant_last');
+ } finally {if(fs.existsSync(imageFile))fs.unlinkSync(imageFile);}
+});

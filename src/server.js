@@ -12,6 +12,7 @@ const RULE_ERRORS = new Set([
   'invalid_quantity', 'invalid_referral', 'invalid_transition', 'invalid_variant',
   'email_taken', 'invalid_image', 'not_enough_purchases', 'out_of_stock',
   'referral_locked', 'reward_limit', 'rewards_paused', 'not_found',
+  'variant_last', 'variant_pending_order',
 ]);
 
 class RuleError extends Error {
@@ -570,6 +571,57 @@ async function createApp() {
     }));
     await audit(req.user.id, 'variant_create', { id: productId, label });
     res.status(201).json({ ok: true });
+  }));
+
+  app.put('/api/admin/products/:id/variants/:variantId/image', requireAdmin, handle(async (req, res) => {
+    const productId = Number(req.params.id);
+    const variantId = Number(req.params.variantId);
+    const type = String(req.headers['content-type'] || '').split(';')[0].toLowerCase();
+    const extensions = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+    const image = req.body;
+    if (!Number.isInteger(productId) || !Number.isInteger(variantId) || !extensions[type] ||
+        !Buffer.isBuffer(image) || image.length < 16 || image.length > 4 * 1024 * 1024) {
+      throw new RuleError('invalid_image');
+    }
+    const png = type === 'image/png' && image.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && image.toString('ascii', 12, 16) === 'IHDR';
+    const jpeg = type === 'image/jpeg' && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+    const webp = type === 'image/webp' && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';
+    if (!png && !jpeg && !webp) throw new RuleError('invalid_image');
+    const variant = checkDb(await db.from('variants').select('image_url')
+      .eq('id', variantId).eq('product_id', productId).maybeSingle());
+    if (!variant) throw new RuleError('not_found');
+    const imageUrl = await storage.saveProductImage(db, { image, contentType: type, extension: extensions[type] });
+    try {
+      checkDb(await db.rpc('admin_update_variant_image', {
+        p_admin_id: req.user.id,
+        p_product_id: productId,
+        p_variant_id: variantId,
+        p_image_url: imageUrl,
+      }));
+    } catch (error) {
+      try { await storage.removeProductImage(db, imageUrl); }
+      catch (cleanupError) { console.error('Unable to remove unreferenced variant image', cleanupError); }
+      throw error;
+    }
+    if (variant.image_url && variant.image_url !== imageUrl) {
+      try { await storage.removeProductImage(db, variant.image_url); }
+      catch (error) { console.error('Unable to remove replaced variant image', error); }
+    }
+    res.json({ imageUrl });
+  }));
+
+  app.delete('/api/admin/products/:id/variants/:variantId', requireAdmin, handle(async (req, res) => {
+    const productId = Number(req.params.id);
+    const variantId = Number(req.params.variantId);
+    if (!Number.isInteger(productId) || !Number.isInteger(variantId)) throw new RuleError('invalid_input');
+    const imageUrl = checkDb(await db.rpc('admin_delete_variant', {
+      p_admin_id: req.user.id,
+      p_product_id: productId,
+      p_variant_id: variantId,
+    }));
+    try { await storage.removeProductImage(db, imageUrl); }
+    catch (error) { console.error('Unable to remove deleted variant image', error); }
+    res.json({ ok: true });
   }));
 
   app.get('/api/admin/audit', requireAdmin, handle(async (req, res) => {

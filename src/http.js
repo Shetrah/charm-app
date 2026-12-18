@@ -19,7 +19,7 @@ function express(){
    if(!['GET','HEAD','OPTIONS'].includes(req.method)){
     if(req.headers['sec-fetch-site']==='cross-site')return res.status(403).json({error:'forbidden'});
     const origin=req.headers.origin; if(origin){const expected=process.env.SITE_URL?new URL(process.env.SITE_URL).origin:null;if(new URL(origin).host!==req.headers.host && origin!==expected)return res.status(403).json({error:'forbidden'});}
-    const imageUpload=/^\/api\/admin\/products\/\d+\/image$/.test(url.pathname);
+    const imageUpload=/^\/api\/admin\/products\/\d+\/(?:variants\/\d+\/)?image$/.test(url.pathname);
     const limit=imageUpload?4*1024*1024:102400;
     let size=0, chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit){res.status(413).json({error:'invalid_input'});return;}chunks.push(chunk);}
     const raw=Buffer.concat(chunks);

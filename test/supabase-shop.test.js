@@ -25,6 +25,7 @@ test('admin product listings include editable names and descriptions in all supp
       label_zh: '瓶装',
       price_kes: 400,
       stock: 5,
+      image_url: 'https://images.example.test/bottle.webp',
     }],
     promotions: [],
   };
@@ -50,4 +51,39 @@ test('admin product listings include editable names and descriptions in all supp
     sw: 'Maelezo ya Kiswahili',
     zh: '中文说明',
   });
+  assert.equal(adminProduct.variants[0].imageUrl, 'https://images.example.test/bottle.webp');
+});
+
+test('deleted variants keep the order-time localized label in order history', async () => {
+  const rows = {
+    order_items: [{
+      product_id: 8,
+      variant_id: null,
+      variant_label_en: 'Large bottle',
+      variant_label_sw: 'Chupa kubwa',
+      variant_label_zh: '大瓶',
+      qty: 2,
+      unit_price_kes: 800,
+      is_free: 0,
+    }],
+    products: [{ id: 8, name_en: 'Cleaner', name_sw: 'Kisafishaji', name_zh: '清洁剂' }],
+  };
+  const db = {
+    from(table) {
+      const query = {
+        select() { return this; },
+        eq() { return this; },
+        in() { return this; },
+        then(resolve, reject) {
+          return Promise.resolve({ data: rows[table] || [], error: null }).then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+
+  const { itemsOf } = require('../src/supabase-shop');
+  const [item] = await itemsOf(db, 3, 'sw');
+  assert.equal(item.variantLabel, 'Chupa kubwa');
+  assert.equal(item.productName, 'Kisafishaji');
 });

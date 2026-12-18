@@ -317,6 +317,48 @@ async function createApp({ dbFile } = {}) {
     if(!label||label.length>100||!Number.isInteger(b.priceKes)||b.priceKes<1||!Number.isInteger(b.stock)||b.stock<0||!await db.prepare('SELECT 1 FROM products WHERE id=?').get(id))throw new RuleError('invalid_input');
     await db.prepare('INSERT INTO variants(product_id,label_en,label_sw,label_zh,price_kes,stock) VALUES(?,?,?,?,?,?)').run(id,label,b.labelSw||label,b.labelZh||label,b.priceKes,b.stock);await audit(req.user.id,'variant_create',{id,label});res.status(201).json({ok:true});
   }));
+  app.put('/api/admin/products/:id/variants/:variantId/image',requireAdmin,handle(async(req,res)=>{
+    const productId=Number(req.params.id),variantId=Number(req.params.variantId),type=String(req.headers['content-type']||'').split(';')[0].toLowerCase();
+    const extensions={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'},image=req.body;
+    if(!Number.isInteger(productId)||!Number.isInteger(variantId)||!extensions[type]||!Buffer.isBuffer(image)||image.length<16||image.length>4*1024*1024)throw new RuleError('invalid_image');
+    const isPng=type==='image/png'&&image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&image.toString('ascii',12,16)==='IHDR';
+    const isJpeg=type==='image/jpeg'&&image[0]===0xff&&image[1]===0xd8&&image[2]===0xff;
+    const isWebp=type==='image/webp'&&image.toString('ascii',0,4)==='RIFF'&&image.toString('ascii',8,12)==='WEBP';
+    if(!isPng&&!isJpeg&&!isWebp)throw new RuleError('invalid_image');
+    const variant=await db.prepare('SELECT image_url FROM variants WHERE id=? AND product_id=?').get(variantId,productId);
+    if(!variant)throw new RuleError('not_found');
+    const imageUrl=await saveProductImage({image,contentType:type,extension:extensions[type],uploadsDir});
+    try {
+      await db.transaction(async()=>{await db.prepare('UPDATE variants SET image_url=? WHERE id=? AND product_id=?').run(imageUrl,variantId,productId);await audit(req.user.id,'variant_image_update',{productId,variantId});})();
+    } catch(error) {
+      try { await removeProductImage(imageUrl,uploadsDir); }
+      catch(cleanupError) { console.error('Unable to remove unreferenced variant image',cleanupError); }
+      throw error;
+    }
+    if(variant.image_url&&variant.image_url!==imageUrl){
+      try { await removeProductImage(variant.image_url,uploadsDir); }
+      catch(error) { console.error('Unable to remove replaced variant image',error); }
+    }
+    res.json({imageUrl});
+  }));
+  app.delete('/api/admin/products/:id/variants/:variantId',requireAdmin,handle(async(req,res)=>{
+    const productId=Number(req.params.id),variantId=Number(req.params.variantId);
+    if(!Number.isInteger(productId)||!Number.isInteger(variantId))throw new RuleError('invalid_input');
+    const variant=await db.prepare('SELECT image_url FROM variants WHERE id=? AND product_id=?').get(variantId,productId);
+    if(!variant)throw new RuleError('not_found');
+    const count=(await db.prepare('SELECT COUNT(*) AS n FROM variants WHERE product_id=?').get(productId)).n;
+    if(count<=1)throw new RuleError('variant_last');
+    if(await db.prepare(`SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
+      WHERE i.variant_id=? AND o.payment_status='pending' AND o.status='awaiting_payment' LIMIT 1`).get(variantId))throw new RuleError('variant_pending_order');
+    await db.transaction(async()=>{
+      await db.prepare('UPDATE order_items SET variant_id=NULL WHERE variant_id=?').run(variantId);
+      await db.prepare('DELETE FROM variants WHERE id=? AND product_id=?').run(variantId,productId);
+      await audit(req.user.id,'variant_delete',{productId,variantId});
+    })();
+    try { await removeProductImage(variant.image_url,uploadsDir); }
+    catch(error) { console.error('Unable to remove deleted variant image',error); }
+    res.json({ok:true});
+  }));
   app.get('/api/admin/audit',requireAdmin,handle(async(req,res)=>res.json({events:await db.prepare('SELECT * FROM admin_audit ORDER BY id DESC LIMIT 200').all(),rewards:await db.prepare('SELECT * FROM reward_audit ORDER BY id DESC LIMIT 200').all()})));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));

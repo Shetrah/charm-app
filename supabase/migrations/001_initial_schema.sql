@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS variants (
   label_sw TEXT NOT NULL,
   label_zh TEXT NOT NULL,
   price_kes INTEGER NOT NULL CHECK (price_kes >= 0),
-  stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0)
+  stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+  image_url TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS promotions (
@@ -79,7 +80,10 @@ CREATE TABLE IF NOT EXISTS order_items (
   id BIGSERIAL PRIMARY KEY,
   order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   product_id BIGINT NOT NULL REFERENCES products(id),
-  variant_id BIGINT NOT NULL REFERENCES variants(id),
+  variant_id BIGINT REFERENCES variants(id) ON DELETE SET NULL,
+  variant_label_en TEXT NOT NULL DEFAULT '',
+  variant_label_sw TEXT NOT NULL DEFAULT '',
+  variant_label_zh TEXT NOT NULL DEFAULT '',
   qty INTEGER NOT NULL CHECK (qty > 0),
   unit_price_kes INTEGER NOT NULL,
   is_free INTEGER NOT NULL DEFAULT 0

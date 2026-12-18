@@ -46,7 +46,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // ---------- i18n ----------
 const I18N = {};
 let search='', category='all', checkoutKey=null, claimKeys={};
-let heroIndex = 0, heroTimer = null, adminProductQuery = '';
+let heroIndex = 0, heroTimer = null, adminProductQuery = '', productGallery = null;
 const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let lang = localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
 if (!['en', 'sw', 'zh'].includes(lang)) lang = 'en';
@@ -314,21 +314,25 @@ function startHeroCarousel() {
 }
 function productCard(p, featured = false) {
   const sold = p.variants.every(v => v.stock <= 0);
-  const lowestPrice = Math.min(...p.variants.map(v => v.priceNowKes));
-  const regularPrice = Math.min(...p.variants.map(v => v.priceKes));
+  const selected = p.variants.find(v => v.stock > 0) || p.variants[0];
   const fallback = productIcon(p);
-  const art = p.imageUrl
-    ? `<img data-product-image data-fallback="${fallback}" src="${esc(p.imageUrl)}" alt="" loading="lazy">`
+  const initialImage = selected?.imageUrl || p.imageUrl || '';
+  const hasImages = !!p.imageUrl || p.variants.some(v => v.imageUrl);
+  const artContent = initialImage
+    ? `<img data-product-image data-fallback="${fallback}" src="${esc(initialImage)}" alt="" loading="lazy">`
     : icon(fallback, 48);
+  const art = hasImages
+    ? `<button type="button" class="art product-gallery-trigger" data-act="openProductGallery" data-fallback="${fallback}" aria-label="${esc(t('shop.viewImages', { name: p.name }))}">${artContent}</button>`
+    : `<div class="art">${artContent}</div>`;
   return `<article class="card product-card${featured ? ' featured-product-card' : ''}">
-    <div class="art">${art}</div>
+    ${art}
     ${featured ? `<span class="featured-label">${icon('sparkle', 15)}${t('shop.featuredPick')}</span>` : ''}
     <span class="cat">${esc(t('cat.' + p.category))}</span>
     <div class="row"><h3>${esc(p.name)}</h3>${p.promoPct ? `<span class="badge">${t('shop.off', { pct: p.promoPct })}</span>` : ''}</div>
     <p class="muted product-description">${esc(p.description)}</p>
-    <div class="foot"><div class="price">${money(lowestPrice)} ${p.promoPct ? `<span class="was">${money(regularPrice)}</span>` : ''}</div>
+    <div class="foot"><div class="price"><span data-selected-price>${money(selected?.priceNowKes || 0)}</span> ${p.promoPct ? `<span class="was" data-selected-was>${money(selected?.priceKes || 0)}</span>` : '<span class="was" data-selected-was hidden></span>'}</div>
       <select aria-label="${t('shop.small')}" data-variant-select ${sold ? 'disabled' : ''}>
-        ${p.variants.map(v => `<option value="${v.id}" ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)} · ${money(v.priceNowKes)}${v.stock <= 0 ? ' — ' + t('shop.soldout') : ''}</option>`).join('')}
+        ${p.variants.map(v => `<option value="${v.id}" data-price-now="${v.priceNowKes}" data-price="${v.priceKes}" data-image="${esc(v.imageUrl || p.imageUrl || '')}" data-label="${esc(v.label)}" data-stock="${v.stock}" ${v.id === selected?.id ? 'selected' : ''} ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)} · ${money(v.priceNowKes)}${v.stock <= 0 ? ' — ' + t('shop.soldout') : ''}</option>`).join('')}
       </select>
       <button class="primary block" data-act="add" data-id="${p.id}" ${sold ? 'disabled' : ''}>${sold ? t('shop.soldout') : t('shop.add')}</button>
     </div>
@@ -755,15 +759,15 @@ async function adminProducts() {
           <label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}" ${p.category===c?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label>
           <label class="product-description-field">${t('admin.description')}<textarea name="description-${lang}" maxlength="2000">${esc(p.descriptions[lang])}</textarea></label>
         </div>
-        <details class="product-translations">
-          <summary>${t('admin.otherTranslations')}<small>${t('admin.otherTranslationsHint')}</small></summary>
-          <div class="product-edit-fields">
-            ${otherLanguages.map(language => `<label>${t('auth.name')} — ${t(`admin.language.${language}`)}<input name="name-${language}" value="${esc(p.names[language])}" required maxlength="100"></label>`).join('')}
-            ${otherLanguages.map(language => `<label class="product-description-field">${t('admin.description')} — ${t(`admin.language.${language}`)}<textarea name="description-${language}" maxlength="2000">${esc(p.descriptions[language])}</textarea></label>`).join('')}
-          </div>
-        </details>
+        ${otherLanguages.map(language => `<input type="hidden" name="name-${language}" value="${esc(p.names[language])}"><input type="hidden" name="description-${language}" value="${esc(p.descriptions[language])}">`).join('')}
         <div class="product-variants"><div class="product-section-heading"><h4>${t('admin.variants')}</h4><small>${t('admin.priceAndStock')}</small></div>
-          ${p.variants.map(v => `<div class="variant-editor"><strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label><label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label></div>`).join('')}
+          ${p.variants.map(v => `<div class="variant-editor">
+            <div class="variant-editor-image" id="image-preview-variant-${v.id}">${v.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(v.imageUrl)}" alt="" loading="lazy">` : icon(productIcon(p), 26)}</div>
+            <strong>${esc(v.label)}</strong><label>${t('admin.price')}<input name="price-${v.id}" type="number" min="1" value="${v.priceKes}"></label>
+            <label>${t('admin.stock')}<input name="stock-${v.id}" type="number" min="0" value="${v.stock}"></label>
+            <label class="variant-image-upload">${t('admin.variantImageUpload')}<input name="variantImage-${v.id}" type="file" accept="image/png,image/jpeg,image/webp" data-preview="variant-${v.id}" data-variant-image-file></label>
+            <button type="button" class="ghost danger variant-delete-button" data-act="deleteVariant" data-id="${p.id}" data-variant-id="${v.id}">${t('admin.delete')}</button>
+          </div>`).join('')}
         </div>
         <button class="primary save-product-button">${icon('save', 18)}${t('admin.save')}</button>
       </form>
@@ -848,7 +852,80 @@ const ACTIONS = {
   async promoDel(id) {
     try { await api('DELETE', `/api/admin/promotions/${id}`); render(); } catch (e) { fail(e); }
   },
+  async deleteVariant(id, el) {
+    if (!confirm(t('admin.deleteVariantConfirm'))) return;
+    try {
+      await api('DELETE', `/api/admin/products/${id}/variants/${el.dataset.variantId}`);
+      toast(t('admin.saved'));
+      await loadProducts();
+      render();
+    } catch (e) { fail(e); }
+  },
+  openProductGallery(_, el) {
+    const card = el.closest('.product-card');
+    const select = card?.querySelector('[data-variant-select]');
+    if (!card || !select) return;
+    const seen = new Set();
+    const images = [...select.options].map(option => ({
+      src: option.dataset.image,
+      label: option.dataset.label,
+      variantId: option.value,
+    })).filter(item => item.src && !seen.has(item.src) && seen.add(item.src));
+    if (!images.length) return;
+    const selectedIndex = Math.max(0, images.findIndex(item => item.variantId === select.value));
+    productGallery = { card, select, images, index: selectedIndex };
+    let dialog = document.getElementById('product-image-gallery');
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.id = 'product-image-gallery';
+      dialog.className = 'product-image-gallery';
+      dialog.innerHTML = `<button type="button" class="gallery-close" data-act="closeProductGallery" aria-label="${esc(t('common.close'))}">×</button>
+        <button type="button" class="gallery-nav gallery-prev" data-act="galleryPrev" aria-label="${esc(t('shop.previousImage'))}">${icon('chevronLeft', 26)}</button>
+        <img class="gallery-image" alt=""><p class="gallery-caption"></p>
+        <button type="button" class="gallery-nav gallery-next" data-act="galleryNext" aria-label="${esc(t('shop.nextImage'))}">${icon('chevronRight', 26)}</button>
+        <p class="gallery-count" aria-live="polite"></p>`;
+      dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+      dialog.addEventListener('close', () => { productGallery = null; });
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); moveProductGallery(-1); }
+        if (event.key === 'ArrowRight') { event.preventDefault(); moveProductGallery(1); }
+      });
+      document.body.append(dialog);
+    }
+    dialog.querySelector('.gallery-close').setAttribute('aria-label', t('common.close'));
+    dialog.querySelector('.gallery-prev').setAttribute('aria-label', t('shop.previousImage'));
+    dialog.querySelector('.gallery-next').setAttribute('aria-label', t('shop.nextImage'));
+    renderProductGallery();
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('.gallery-close').focus();
+  },
+  closeProductGallery() { document.getElementById('product-image-gallery')?.close(); },
+  galleryPrev() { moveProductGallery(-1); },
+  galleryNext() { moveProductGallery(1); },
 };
+
+function renderProductGallery() {
+  const dialog = document.getElementById('product-image-gallery');
+  if (!dialog || !productGallery) return;
+  const { images, index } = productGallery;
+  const item = images[index];
+  dialog.querySelector('.gallery-image').src = item.src;
+  dialog.querySelector('.gallery-image').alt = item.label;
+  dialog.querySelector('.gallery-caption').textContent = item.label;
+  dialog.querySelector('.gallery-count').textContent = `${index + 1} / ${images.length}`;
+  dialog.querySelector('.gallery-prev').disabled = images.length < 2;
+  dialog.querySelector('.gallery-next').disabled = images.length < 2;
+  if (productGallery.select.value !== item.variantId) {
+    productGallery.select.value = item.variantId;
+    productGallery.select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+function moveProductGallery(direction) {
+  if (!productGallery) return;
+  const count = productGallery.images.length;
+  productGallery.index = (productGallery.index + direction + count) % count;
+  renderProductGallery();
+}
 
 const FORMS = {
   search(f){search=f.q.value;render();},
@@ -919,7 +996,11 @@ const FORMS = {
   async product(f) {
     const id = f.dataset.id;
     const imageFile = f.elements.namedItem('imageFile').files[0];
+    const variantImageFiles = [...f.querySelectorAll('[data-variant-image-file]')].filter(input => input.files[0]);
     if (imageFile && !validProductImage(imageFile)) {
+      toast(t('err.invalid_image'), true); return;
+    }
+    if (variantImageFiles.some(input => !validProductImage(input.files[0]))) {
       toast(t('err.invalid_image'), true); return;
     }
     const variants = [...f.querySelectorAll('input[name^="price-"]')].map(inp => {
@@ -942,6 +1023,10 @@ const FORMS = {
         category: f.category.value, ...(imageFile ? {} : { imageUrl: f.imageUrl.value }),
       });
       if (imageFile) await api('PUT', `/api/admin/products/${id}/image`, imageFile);
+      for (const input of variantImageFiles) {
+        const variantId = input.name.slice('variantImage-'.length);
+        await api('PUT', `/api/admin/products/${id}/variants/${variantId}/image`, input.files[0]);
+      }
       toast(t('admin.saved')); await loadProducts(); render();
     } catch (e) { fail(e); }
   },
@@ -1025,6 +1110,25 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   if(e.target.id==='category'){category=e.target.value;render();}
   const sim=e.target.closest('[data-simulator]');if(sim)updateRewardSimulator(sim);
+  if(e.target.matches('[data-variant-select]')){
+    const card=e.target.closest('.product-card'), option=e.target.selectedOptions[0];
+    if(card&&option){
+      const price=card.querySelector('[data-selected-price]'),was=card.querySelector('[data-selected-was]');
+      if(price)price.textContent=money(option.dataset.priceNow);
+      if(was){was.textContent=money(option.dataset.price);was.hidden=Number(option.dataset.priceNow)>=Number(option.dataset.price);}
+      const addButton=card.querySelector('[data-act="add"]');
+      if(addButton){const unavailable=Number(option.dataset.stock)<=0;addButton.disabled=unavailable;addButton.textContent=unavailable?t('shop.soldout'):t('shop.add');}
+      const art=card.querySelector('.art');
+      if(art){
+        if(option.dataset.image)art.innerHTML=`<img data-product-image data-fallback="${art.dataset.fallback||'box'}" src="${esc(option.dataset.image)}" alt="" loading="lazy">`;
+        else art.innerHTML=icon(art.dataset.fallback||'box',48);
+      }
+    }
+    if(productGallery?.select===e.target){
+      const current=productGallery.images.findIndex(item=>item.variantId===e.target.value);
+      if(current>=0){productGallery.index=current;renderProductGallery();}
+    }
+  }
   if(e.target.matches('input[type="file"][data-preview]')){
     const file=e.target.files[0],preview=document.getElementById(`image-preview-${e.target.dataset.preview}`);
     if(file&&preview){
@@ -1036,11 +1140,11 @@ document.addEventListener('change',e=>{
 document.addEventListener('error', e => {
   const image = e.target;
   if (!(image instanceof HTMLImageElement) || !image.matches('[data-product-image]')) return;
-  const container = image.closest('.art, .cart-product-art, .product-admin-image');
+  const container = image.closest('.art, .cart-product-art, .product-admin-image, .variant-editor-image');
   if (!container) return;
   const fallback = image.dataset.fallback || 'box';
   image.remove();
-  if (!container.querySelector('img')) container.innerHTML = icon(fallback, container.classList.contains('product-admin-image') ? 36 : 48);
+  if (!container.querySelector('img')) container.innerHTML = icon(fallback, container.classList.contains('product-admin-image') ? 36 : container.classList.contains('variant-editor-image') ? 26 : 48);
 }, true);
 window.addEventListener('hashchange', ()=>render().catch(fail));
 

@@ -32,6 +32,7 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
         priceKes: v.price_kes,
         priceNowKes: effectivePrice(v.price_kes, pct),
         stock: v.stock,
+        imageUrl: v.image_url || '',
       })),
     });
   }
@@ -76,9 +77,15 @@ function placeOrder(db, user, lines, options = {}) {
 // Writes an order and its lines. Shared by paid checkout and free reward orders.
 async function insertOrder(db, userId, items, total, options={}) {
   const id = (await db.prepare('INSERT INTO orders (user_id,total_kes,payment_status,status,delivery,request_key,payment_ref) VALUES (?,?,?,?,?,?,?) RETURNING id').get(userId,total,options.paymentStatus||'free',options.status||'confirmed',options.delivery||'',options.requestKey||null,options.paymentRef||null)).id;
-  const ins = db.prepare(`INSERT INTO order_items (order_id, product_id, variant_id, qty, unit_price_kes, is_free)
-                          VALUES (?, ?, ?, ?, ?, ?)`);
-  for (const i of items) await ins.run(id, i.productId, i.variantId, i.qty, i.unitPrice, i.isFree ? 1 : 0);
+  const ins = db.prepare(`INSERT INTO order_items
+    (order_id, product_id, variant_id, variant_label_en, variant_label_sw, variant_label_zh, qty, unit_price_kes, is_free)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const i of items) {
+    const variant = await db.prepare('SELECT label_en,label_sw,label_zh FROM variants WHERE id=?').get(i.variantId);
+    if (!variant) throw new RuleError('invalid_variant');
+    await ins.run(id, i.productId, i.variantId, variant.label_en, variant.label_sw, variant.label_zh,
+      i.qty, i.unitPrice, i.isFree ? 1 : 0);
+  }
   return id;
 }
 
@@ -90,10 +97,12 @@ async function ordersFor(db, userId, lang) {
 }
 
 async function itemsOf(db, orderId, lang) {
-  return (await db.prepare(`SELECT oi.*, p.name_en, p.name_sw, p.name_zh, v.label_en, v.label_sw, v.label_zh
-                     FROM order_items oi JOIN products p ON p.id = oi.product_id JOIN variants v ON v.id = oi.variant_id
+  return (await db.prepare(`SELECT oi.*, p.name_en, p.name_sw, p.name_zh,
+                       v.label_en AS current_label_en, v.label_sw AS current_label_sw, v.label_zh AS current_label_zh
+                     FROM order_items oi JOIN products p ON p.id = oi.product_id LEFT JOIN variants v ON v.id = oi.variant_id
                      WHERE oi.order_id = ?`).all(orderId)).map(i => ({
-    productName: pick(lang, 'name', i), variantLabel: pick(lang, 'label', i),
+    productName: pick(lang, 'name', i),
+    variantLabel: i[`variant_label_${LANGS.includes(lang) ? lang : 'en'}`] || pick(lang, 'current_label', i),
     qty: i.qty, unitPriceKes: i.unit_price_kes, isFree: !!i.is_free,
   }));
 }
