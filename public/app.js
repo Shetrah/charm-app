@@ -132,7 +132,7 @@ function renderChrome() {
   document.getElementById('lang').setAttribute('aria-label', t('lang.label'));
   document.getElementById('lang').value = lang;
   document.documentElement.lang = lang;
-  document.title = `Charm · ${t('nav.' + route) || ''}`.trim();
+  document.title = `Charm Shop · ${t('nav.' + route) || ''}`.trim();
 }
 
 function currentRoute() {
