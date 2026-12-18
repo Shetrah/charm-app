@@ -313,11 +313,12 @@ function startHeroCarousel() {
     if (!document.hidden && !root.matches(':hover') && !root.contains(document.activeElement)) showHeroSlide(heroIndex + 1);
   }, 7000);
 }
-function productCard(p, featured = false) {
+function productCard(p, featured = false, hidden = false) {
   const sold = p.variants.every(v => v.stock <= 0);
   const selected = p.variants.find(v => v.stock > 0) || p.variants[0];
   const fallback = productIcon(p);
   const initialImage = selected?.imageUrl || p.imageUrl || '';
+  const searchText = `${p.name} ${p.description}`.toLowerCase();
   const hasImages = !!p.imageUrl || p.variants.some(v => v.imageUrl);
   const artContent = initialImage
     ? `<img data-product-image data-fallback="${fallback}" src="${esc(initialImage)}" alt="" loading="lazy">`
@@ -325,7 +326,7 @@ function productCard(p, featured = false) {
   const art = hasImages
     ? `<button type="button" class="art product-gallery-trigger" data-act="openProductGallery" data-fallback="${fallback}" aria-label="${esc(t('shop.viewImages', { name: p.name }))}">${artContent}</button>`
     : `<div class="art">${artContent}</div>`;
-  return `<article class="card product-card${featured ? ' featured-product-card' : ''}">
+  return `<article class="card product-card${featured ? ' featured-product-card' : ''}" data-shop-category="${esc(p.category)}" data-shop-search="${esc(searchText)}" ${hidden ? 'hidden' : ''}>
     ${art}
     ${featured ? `<span class="featured-label">${icon('sparkle', 15)}${t('shop.featuredPick')}</span>` : ''}
     <span class="cat">${esc(t('cat.' + p.category))}</span>
@@ -387,13 +388,34 @@ function shopView() {
     (category === 'all' || p.category === category) &&
     `${p.name} ${p.description}`.toLowerCase().includes(search.toLowerCase())
   );
-  const cards = filtered.map(p => productCard(p)).join('');
+  const cards = state.products.map(p => {
+    const matches = (category === 'all' || p.category === category) &&
+      `${p.name} ${p.description}`.toLowerCase().includes(search.toLowerCase());
+    return productCard(p, false, !matches);
+  }).join('');
   return `<div class="shop-page">
     <section class="shop-intro"><div><p class="eyebrow">${icon('store',15)}${t('shop.catalogEyebrow')}</p><h1>${t('shop.pageTitle')}</h1><p>${t('shop.pageIntro')}</p></div><span class="shop-intro-art">${icon('bottle',54)}</span></section>
     <div class="shop-toolbar"><form data-form="search" class="search">${icon('search', 19)}<input name="q" type="search" placeholder="${t('shop.search')}" value="${esc(search)}"><button>${t('shop.search')}</button></form><label class="shop-category-filter">${icon('grid',18)}<select id="category" aria-label="${t('shop.categories')}">${['all','personal','household','automotive','other'].map(c=>`<option value="${c}" ${c===category?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label></div>
-    <div class="shop-result-heading"><h2>${t('shop.catalogTitle')}</h2><span>${t('shop.productCount', { n: filtered.length })}</span></div>
-    ${cards ? `<div class="grid">${cards}</div>` : `<div class="empty">${icon('box', 42)}<p>${esc(t('shop.empty'))}</p></div>`}
+    <div class="shop-result-heading"><h2>${t('shop.catalogTitle')}</h2><span data-shop-count>${t('shop.productCount', { n: filtered.length })}</span></div>
+    <div class="grid" data-shop-results>${cards}</div>
+    <div class="empty" data-shop-empty ${filtered.length ? 'hidden' : ''}>${icon('box', 42)}<p>${esc(t('shop.empty'))}</p></div>
   </div>`;
+}
+function updateShopFilters() {
+  const results = document.querySelector('[data-shop-results]');
+  if (!results) return;
+  const query = search.trim().toLowerCase();
+  let visible = 0;
+  for (const card of results.querySelectorAll('.product-card')) {
+    const matches = (category === 'all' || card.dataset.shopCategory === category) &&
+      card.dataset.shopSearch.includes(query);
+    card.hidden = !matches;
+    if (matches) visible++;
+  }
+  const count = document.querySelector('[data-shop-count]');
+  if (count) count.textContent = t('shop.productCount', { n: visible });
+  const empty = document.querySelector('[data-shop-empty]');
+  if (empty) empty.hidden = visible > 0;
 }
 function aboutView() {
   return `<article class="content-page about-page">
@@ -1103,7 +1125,7 @@ function moveProductGallery(direction) {
 }
 
 const FORMS = {
-  search(f){search=f.q.value;render();},
+  search(f){search=f.elements.namedItem('q').value.trim();updateShopFilters();},
   async checkout(f){try{checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey,voucherId:f.elements.voucherId?.value||null});state.cart=[];saveCart();checkoutKey=null;state.selectedVoucherId='';state.loyaltyData=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':r.paymentStatus==='free'?'loyalty.orderApplied':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
   async claim(f){try{const id=f.dataset.id;claimKeys[id] ||= key();await api('POST','/api/rewards/claim',{productId:+id,variantId:+f.variantId.value,delivery:f.delivery.value,requestKey:claimKeys[id]});delete claimKeys[id];toast(t('acc.claimed.ok'));render();}catch(e){fail(e);}},
   async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
@@ -1330,6 +1352,10 @@ document.getElementById('lang').addEventListener('change', async e => {
   render().catch(fail);
 });
 document.addEventListener('input',e=>{
+  if (e.target.matches('form[data-form="search"] input[name="q"]')) {
+    search = e.target.value;
+    updateShopFilters();
+  }
   const productSearch = e.target.closest('[data-product-search]');
   if (productSearch) {
     adminProductQuery = productSearch.value.trim().toLowerCase();
@@ -1357,7 +1383,12 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('change',e=>{
-  if(e.target.id==='category'){category=e.target.value;render();}
+  if(e.target.id==='category'){
+    category=e.target.value;
+    const route = category === 'all' ? '#/shop' : `#/shop?category=${encodeURIComponent(category)}`;
+    if (location.hash !== route) location.hash = route;
+    updateShopFilters();
+  }
   if(e.target.matches('[data-voucher-select]')){state.selectedVoucherId=e.target.value;checkoutKey=null;render();}
   const sim=e.target.closest('[data-simulator]');if(sim)updateRewardSimulator(sim);
   if(e.target.matches('[data-variant-select]')){

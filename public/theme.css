@@ -258,6 +258,7 @@ small, .muted { color: var(--muted); }
   box-shadow: var(--shadow);
 }
 .card { display: flex; flex-direction: column; gap: 12px; padding: 15px; transition: transform .18s ease, box-shadow .18s ease; }
+.product-card[hidden] { display: none; }
 .card:hover { transform: translateY(-3px); box-shadow: 0 18px 38px rgb(34 18 98 / 12%); }
 .card .art { display: grid; height: 190px; place-items: center; overflow: hidden; border-radius: 15px; background: linear-gradient(145deg, #f3f1ff, #e6faf7); font-size: 58px; }
 .card button.art { flex: 0 0 auto; }
