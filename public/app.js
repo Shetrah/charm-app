@@ -59,7 +59,8 @@ async function loadLang(l) {
   if (!I18N[l]) I18N[l] = await (await fetch(`/locales/${l}.json`)).json();
 }
 const money = n => `${t('common.currency')} ${Number(n || 0).toLocaleString(LOCALE_TAG[lang])}`;
-const when = s => new Date(s.replace(' ', 'T') + 'Z').toLocaleString(LOCALE_TAG[lang], { dateStyle: 'medium', timeStyle: 'short' });
+const when = s => new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`)
+  .toLocaleString(LOCALE_TAG[lang], { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---------- state ----------
 let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
@@ -130,17 +131,65 @@ function currentRoute() {
 
 // ---------- render ----------
 let renderSeq = 0;
+let adminRefreshTimer = null;
+let adminRefreshInFlight = false;
+
+function stopAdminRefresh() {
+  clearInterval(adminRefreshTimer);
+  adminRefreshTimer = null;
+}
+
+function syncAdminRefresh(route) {
+  stopAdminRefresh();
+  if (route.name === 'admin' && (route.params.get('tab') || 'overview') === 'overview' &&
+      state.user?.role === 'admin') {
+    adminRefreshTimer = setInterval(refreshAdminOverview, 30000);
+  }
+}
+
+async function refreshAdminOverview() {
+  if (adminRefreshInFlight || document.visibilityState !== 'visible' ||
+      currentRoute().name !== 'admin' || (currentRoute().params.get('tab') || 'overview') !== 'overview' ||
+      state.user?.role !== 'admin') return;
+  adminRefreshInFlight = true;
+  try {
+    const summary = await api('GET', '/api/admin/summary');
+    const overview = document.querySelector('[data-admin-overview]');
+    if (overview && currentRoute().name === 'admin' && (currentRoute().params.get('tab') || 'overview') === 'overview') {
+      overview.innerHTML = adminOverview(summary);
+    }
+  } catch (error) {
+    const status = document.querySelector('[data-live-status]');
+    if (status) {
+      status.textContent = t('admin.refreshError');
+      status.title = t(error.message || 'err.server_error');
+      status.classList.add('stale');
+    }
+    console.error('Unable to refresh admin overview:', error);
+  } finally {
+    adminRefreshInFlight = false;
+  }
+}
+
 async function render() {
   const seq = ++renderSeq;
   const route = currentRoute();
   const app = document.getElementById('app');
   const footer = document.getElementById('site-footer');
   if (route.name !== 'home') stopHeroCarousel();
+  if (route.name !== 'admin' || (route.params.get('tab') || 'overview') !== 'overview') stopAdminRefresh();
   if (route.name === 'admin' && !(state.user?.role === 'admin')) {
     renderChrome();
     app.innerHTML = adminLoginView();
     footer.innerHTML = '';
     return;
+  }
+  if (route.name === 'admin') {
+    renderChrome();
+    app.dataset.route = 'admin';
+    app.setAttribute('aria-busy', 'true');
+    app.innerHTML = adminFrame(route.params.get('tab') || 'overview', adminLoadingMarkup());
+    footer.innerHTML = '';
   }
   if (route.name === 'account' && !state.user) { location.hash = '#/login'; return; }
   if (route.name === 'account' && state.user?.role === 'admin') { location.hash = '#/admin'; return; }
@@ -159,15 +208,25 @@ async function render() {
   }
   renderChrome();
   let html;
-  if (route.name === 'home') html = homeView();
-  if (route.name === 'shop') html = shopView();
-  else if (route.name === 'cart') html = cartView();
-  else if (route.name === 'account') html = await accountView();
-  else if (route.name === 'login') html = authView(route.params.get('mode') || 'login');
-  else if (route.name === 'about') html = aboutView();
-  else if (route.name === 'faq') html = faqView();
-  else if (route.name === 'admin') html = await adminView(route.params.get('tab') || 'overview');
-  else if (route.name !== 'home') html = homeView();
+  try {
+    if (route.name === 'home') html = homeView();
+    else if (route.name === 'shop') html = shopView();
+    else if (route.name === 'cart') html = cartView();
+    else if (route.name === 'account') html = await accountView();
+    else if (route.name === 'login') html = authView(route.params.get('mode') || 'login');
+    else if (route.name === 'about') html = aboutView();
+    else if (route.name === 'faq') html = faqView();
+    else if (route.name === 'admin') html = await adminView(route.params.get('tab') || 'overview');
+    else html = homeView();
+  } catch (error) {
+    if (route.name !== 'admin') throw error;
+    if (seq === renderSeq) {
+      app.setAttribute('aria-busy', 'false');
+      app.innerHTML = adminFrame(route.params.get('tab') || 'overview', systemErrorView(error));
+      footer.innerHTML = '';
+    }
+    return;
+  }
   if (state.apiIssue && ['login', 'admin'].includes(route.name)) {
     html += `<div class="system-error" role="alert">${icon('shield', 28)}<p>${esc(t(state.apiIssue))}</p><button class="btn primary" type="button" data-retry-app>${esc(t('system.retry'))}</button></div>`;
   }
@@ -180,6 +239,7 @@ async function render() {
       const simulator = app.querySelector('[data-simulator]');
       if (simulator) updateRewardSimulator(simulator);
       if (route.name === 'home') startHeroCarousel();
+      syncAdminRefresh(route);
     };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (document.startViewTransition && !reduceMotion) {
@@ -490,22 +550,24 @@ function adminLoginView() {
 }
 
 // ---------- admin ----------
-async function adminView(tab) {
-  const pages = [
-    ['overview', 'grid'], ['rules', 'gift'], ['products', 'box'],
-    ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
-  ];
-  const cur = pages.some(([page]) => page === tab) ? tab : 'overview';
-  const labels = Object.fromEntries(pages.map(([page]) => [page, t(`admin.tab.${page}`)]));
-  const body = cur === 'overview'
-    ? adminOverview((await api('GET', '/api/admin/summary')))
-    : await ({ rules: adminRules, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+const ADMIN_PAGES = [
+  ['overview', 'grid'], ['rules', 'gift'], ['products', 'box'],
+  ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
+];
+
+function normalizedAdminTab(tab) {
+  return ADMIN_PAGES.some(([page]) => page === tab) ? tab : 'overview';
+}
+
+function adminFrame(tab, body) {
+  const cur = normalizedAdminTab(tab);
+  const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
   return `<div class="admin-layout">
     <aside class="admin-sidebar">
       <div class="admin-sidebar-brand"><span class="admin-sidebar-mark">${icon('settings',21)}</span><div><b>${t('admin.title')}</b><small>${t('admin.systemWorkspace')}</small></div></div>
       <p class="admin-nav-label">${t('admin.management')}</p>
       <nav class="admin-sidebar-nav" aria-label="${t('admin.management')}">
-        ${pages.map(([page, symbol]) => `<a href="#/admin?tab=${page}" class="${page === cur ? 'on' : ''}" ${page === cur ? 'aria-current="page"' : ''}>${icon(symbol,19)}<span>${labels[page]}</span>${page === cur ? icon('chevronRight',16) : ''}</a>`).join('')}
+        ${ADMIN_PAGES.map(([page, symbol]) => `<a href="#/admin?tab=${page}" class="${page === cur ? 'on' : ''}" ${page === cur ? 'aria-current="page"' : ''}>${icon(symbol,19)}<span>${labels[page]}</span>${page === cur ? icon('chevronRight',16) : ''}</a>`).join('')}
       </nav>
       <div class="admin-sidebar-footer"><a href="#/home">${icon('store',18)}<span>${t('admin.viewStore')}</span></a><button type="button" data-act="logout">${icon('logout',18)}<span>${t('nav.logout')}</span></button></div>
     </aside>
@@ -515,13 +577,31 @@ async function adminView(tab) {
     </section>
   </div>`;
 }
+
+function adminLoadingMarkup() {
+  return `<div class="admin-section-loading" role="status" aria-label="${esc(t('common.loading'))}">
+    <div class="admin-loading-stats">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div>
+    <div class="admin-loading-columns"><section><i></i><i></i><i></i><i></i></section><section><i></i><i></i><i></i></section></div>
+  </div>`;
+}
+
+async function adminView(tab) {
+  const cur = normalizedAdminTab(tab);
+  const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
+  const body = cur === 'overview'
+    ? adminOverview((await api('GET', '/api/admin/summary')))
+    : await ({ rules: adminRules, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+  return adminFrame(cur, body);
+}
 function adminOverview(sum) {
+  const recent = Array.isArray(sum.recentTransactions) ? sum.recentTransactions : [];
+  const updatedAt = new Date().toLocaleTimeString(LOCALE_TAG[lang], { hour: 'numeric', minute: '2-digit' });
   const stats = `<div class="stats admin-stats">
-    <div class="box stat"><small>${t('admin.stat.orders')}</small><b>${sum.orders}</b></div>
-    <div class="box stat"><small>${t('admin.stat.revenue')}</small><b>${money(sum.revenueKes)}</b></div>
-    <div class="box stat"><small>${t('admin.stat.free')}</small><b>${sum.freeBottles}</b></div>
-    <div class="box stat"><small>${t('admin.pending')}</small><b>${sum.pending}</b></div>
-    <div class="box stat"><small>${t('admin.stat.customers')}</small><b>${sum.customers}</b></div>
+    <div class="box stat"><small>${icon('receipt',16)}${t('admin.stat.orders')}</small><b>${Number(sum.orders || 0).toLocaleString(LOCALE_TAG[lang])}</b></div>
+    <div class="box stat"><small>${icon('tag',16)}${t('admin.stat.revenue')}</small><b>${money(sum.revenueKes)}</b></div>
+    <div class="box stat"><small>${icon('gift',16)}${t('admin.stat.free')}</small><b>${Number(sum.freeBottles || 0).toLocaleString(LOCALE_TAG[lang])}</b></div>
+    <div class="box stat"><small>${icon('history',16)}${t('admin.pending')}</small><b>${Number(sum.pending || 0).toLocaleString(LOCALE_TAG[lang])}</b></div>
+    <div class="box stat"><small>${icon('users',16)}${t('admin.stat.customers')}</small><b>${Number(sum.customers || 0).toLocaleString(LOCALE_TAG[lang])}</b></div>
   </div>`;
   const quickLinks = [
     ['products', 'box', 'admin.quickProducts'],
@@ -529,9 +609,29 @@ function adminOverview(sum) {
     ['promos', 'tag', 'admin.quickPromos'],
     ['rules', 'gift', 'admin.quickRules'],
   ];
-  return `${stats}<section class="admin-overview"><div class="admin-section-heading"><div><p class="eyebrow">${t('admin.management')}</p><h2>${t('admin.quickActions')}</h2></div></div>
-    <div class="admin-quick-grid">${quickLinks.map(([page, symbol, label]) => `<a class="admin-quick-card" href="#/admin?tab=${page}"><span>${icon(symbol,22)}</span><div><h3>${t(label)}</h3><small>${t('admin.openSection')}</small></div>${icon('arrowRight',17)}</a>`).join('')}</div>
-  </section>`;
+  const transactions = recent.map(order => {
+    const paymentTone = order.paymentStatus === 'paid' ? 'ok' : order.paymentStatus === 'pending' ? 'pending' : 'off';
+    const statusTone = ['delivered', 'confirmed', 'paid'].includes(order.status) ? 'ok' : 'off';
+    return `<article class="admin-transaction">
+      <span class="admin-transaction-icon">${icon('receipt',19)}</span>
+      <div class="admin-transaction-details"><b>#${esc(order.id)} · ${esc(order.customer || t('admin.customer'))}</b><small>${esc(when(order.createdAt))}</small></div>
+      <div class="admin-transaction-result"><strong>${esc(money(order.totalKes))}</strong><div><span class="badge ${paymentTone}">${esc(t(`payment.${order.paymentStatus}`))}</span><span class="badge ${statusTone}">${esc(t(`status.${order.status}`))}</span></div></div>
+    </article>`;
+  }).join('') || `<div class="admin-transactions-empty">${icon('receipt',25)}<b>${t('admin.noTransactions')}</b><small>${t('admin.noTransactionsHint')}</small></div>`;
+  return `<div class="admin-overview-content" data-admin-overview>
+    ${stats}
+    <div class="admin-dashboard-grid">
+      <section class="admin-transactions">
+        <div class="admin-section-heading"><div><p class="eyebrow">${t('admin.liveSubtitle')}</p><h2>${t('admin.recentTransactions')}</h2></div><span class="admin-live-pill" data-live-status><i></i>${t('admin.liveStatus')} · ${esc(updatedAt)}</span></div>
+        <div class="admin-transaction-list">${transactions}</div>
+        <a class="admin-view-transactions" href="#/admin?tab=orders">${t('admin.viewAllTransactions')}${icon('arrowRight',16)}</a>
+      </section>
+      <section class="admin-overview-actions">
+        <div class="admin-section-heading"><div><p class="eyebrow">${t('admin.management')}</p><h2>${t('admin.quickActions')}</h2></div></div>
+        <div class="admin-quick-grid">${quickLinks.map(([page, symbol, label]) => `<a class="admin-quick-card" href="#/admin?tab=${page}"><span>${icon(symbol,22)}</span><div><h3>${t(label)}</h3><small>${t('admin.openSection')}</small></div>${icon('arrowRight',17)}</a>`).join('')}</div>
+      </section>
+    </div>
+  </div>`;
 }
 async function adminRules() {
   const s = (await api('GET', '/api/admin/settings')).settings;
@@ -847,7 +947,18 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'SELECT') return;
   const fn = ACTIONS[el.dataset.act];
-  if (fn) { e.preventDefault(); fn(el.dataset.id, el, e); }
+  if (fn) {
+    e.preventDefault();
+    const result = fn(el.dataset.id, el, e);
+    if (el.matches('button') && result && typeof result.then === 'function') {
+      el.disabled = true;
+      el.setAttribute('aria-busy', 'true');
+      result.then(
+        () => { if (el.isConnected) { el.disabled = false; el.removeAttribute('aria-busy'); } },
+        () => { if (el.isConnected) { el.disabled = false; el.removeAttribute('aria-busy'); } },
+      );
+    }
+  }
 });
 document.addEventListener('submit', e => {
   const name = e.target.dataset.form;

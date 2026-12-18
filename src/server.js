@@ -283,8 +283,29 @@ async function createApp() {
   }));
 
   app.get('/api/admin/summary', requireAdmin, handle(async (req, res) => {
-    const summary = checkDb(await db.rpc('admin_summary'));
-    res.json({ ...summary, settings: await db0.getSettings(db) });
+    const [summaryResult, ordersResult] = await Promise.all([
+      db.rpc('admin_summary'),
+      db.from('orders')
+        .select('id,user_id,total_kes,created_at,status,payment_status')
+        .order('created_at', { ascending: false })
+        .limit(6),
+    ]);
+    const summary = checkDb(summaryResult);
+    const recentOrders = checkDb(ordersResult);
+    const userIds = [...new Set(recentOrders.map(order => order.user_id))];
+    const users = userIds.length
+      ? checkDb(await db.from('users').select('id,name').in('id', userIds))
+      : [];
+    const nameById = new Map(users.map(user => [user.id, user.name]));
+    const recentTransactions = recentOrders.map(order => ({
+      id: order.id,
+      customer: nameById.get(order.user_id) || '',
+      totalKes: Number(order.total_kes),
+      createdAt: order.created_at,
+      status: order.status,
+      paymentStatus: order.payment_status,
+    }));
+    res.json({ ...summary, recentTransactions, settings: await db0.getSettings(db) });
   }));
 
   app.get('/api/admin/settings', requireAdmin, handle(async (req, res) => {
