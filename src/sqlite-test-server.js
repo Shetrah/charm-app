@@ -216,7 +216,7 @@ async function createApp({ dbFile } = {}) {
     const id=Number(req.params.id), type=String(req.headers['content-type']||'').split(';')[0].toLowerCase();
     const extensions={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'};
     const image=req.body;
-    if(!Number.isInteger(id)||!extensions[type]||!Buffer.isBuffer(image)||image.length<16||image.length>5*1024*1024||!await db.prepare('SELECT 1 FROM products WHERE id=?').get(id))throw new RuleError('invalid_image');
+    if(!Number.isInteger(id)||!extensions[type]||!Buffer.isBuffer(image)||image.length<16||image.length>4*1024*1024||!await db.prepare('SELECT 1 FROM products WHERE id=?').get(id))throw new RuleError('invalid_image');
     const isPng=type==='image/png'&&image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&image.toString('ascii',12,16)==='IHDR';
     const isJpeg=type==='image/jpeg'&&image[0]===0xff&&image[1]===0xd8&&image[2]===0xff;
     const isWebp=type==='image/webp'&&image.toString('ascii',0,4)==='RIFF'&&image.toString('ascii',8,12)==='WEBP';

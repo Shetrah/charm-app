@@ -25,6 +25,8 @@ test('admin product images require admin access, validate file signatures and se
  const savedFiles=[];
  assert.equal((await anonymous.binary('PUT',`/api/admin/products/${product.id}/image`,image,'image/png')).status,403);
  await admin('POST','/api/auth/login',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD});
+ const oversized=await admin.binary('PUT',`/api/admin/products/${product.id}/image`,Buffer.alloc(4*1024*1024+1),'image/png');
+ assert.equal(oversized.status,413);
  const invalid=await admin.binary('PUT',`/api/admin/products/${product.id}/image`,Buffer.alloc(24),'image/png');
  assert.equal(invalid.status,409);assert.equal(invalid.data.error,'invalid_image');
  try {

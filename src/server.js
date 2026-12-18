@@ -83,6 +83,11 @@ async function createApp() {
         const status = error.code === 'bad_credentials' ? 401 : error.code === 'invalid_input' ? 400 : 409;
         return res.status(status).json({ error: error.code || error.message });
       }
+      if (error.code === 'image_storage_unavailable' || error.code === 'image_upload_failed') {
+        console.error('Product image storage request failed:', error.cause || error);
+        const status = error.code === 'image_storage_unavailable' ? 503 : 502;
+        return res.status(status).json({ error: error.code });
+      }
       console.error(error);
       res.status(500).json({ error: 'server_error' });
     }
@@ -355,7 +360,7 @@ async function createApp() {
     const extensions = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
     const image = req.body;
     if (!Number.isInteger(id) || !extensions[type] || !Buffer.isBuffer(image) ||
-        image.length < 16 || image.length > 5 * 1024 * 1024) throw new RuleError('invalid_image');
+        image.length < 16 || image.length > 4 * 1024 * 1024) throw new RuleError('invalid_image');
     const png = type === 'image/png' && image.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && image.toString('ascii', 12, 16) === 'IHDR';
     const jpeg = type === 'image/jpeg' && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
     const webp = type === 'image/webp' && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';

@@ -40,7 +40,7 @@ const productIcon = product => ({
   'shower-gel': 'bottle', shampoo: 'bottle', handwash: 'bottle',
   laundry: 'droplet', dishwash: 'droplet', interior: 'car', 'tire-wax': 'car', windshield: 'car',
 }[product.slug] || 'box');
-const validProductImage = file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 5 * 1024 * 1024;
+const validProductImage = file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 4 * 1024 * 1024;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- i18n ----------
