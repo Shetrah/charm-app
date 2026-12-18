@@ -45,7 +45,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 // ---------- i18n ----------
 const I18N = {};
-let search='', category='all', checkoutKey=null, claimKeys={};
+let search='', category='all', checkoutKey=null, claimKeys={}, redeemKeys={};
 let heroIndex = 0, heroTimer = null, adminProductQuery = '', productGallery = null;
 const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let lang = localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
@@ -65,7 +65,7 @@ const when = s => new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`)
 
 // ---------- state ----------
 let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
-const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null };
+const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null,loyaltyData:null,selectedVoucherId:'' };
 let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('charm_ref') || '';
 if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
 const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
@@ -207,6 +207,7 @@ async function render() {
   if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
   try {
     if (['home', 'shop', 'cart', 'account'].includes(route.name)) await loadProducts();
+      if (route.name === 'cart' && state.user?.role === 'customer') state.loyaltyData = await api('GET', '/api/loyalty');
   } catch (e) {
     renderChrome();
     app.setAttribute('aria-busy', 'false');
@@ -433,7 +434,7 @@ function publicFooter() {
 // ---------- cart ----------
 function cartView() {
   if (!state.cart.length) return `<section class="cart-empty box"><span>${icon('cart', 34)}</span><h1>${t('cart.empty')}</h1><p>${t('cart.emptyHint')}</p><a class="btn primary" href="#/shop">${t('cart.browse')}${icon('arrowRight',17)}</a></section>`;
-  let total = 0;
+  let subtotal = 0;
   let itemCount = 0;
   let canCheckout = true;
   const lines = state.cart.map(c => {
@@ -443,7 +444,7 @@ function cartView() {
       canCheckout = false;
       return `<article class="cart-line cart-line-invalid"><span>${icon('box',24)}</span><p>${t('err.invalid_variant')}</p><button class="ghost danger" data-act="rm" data-id="${c.variantId}">${t('cart.remove')}</button></article>`;
     }
-    total += v.priceNowKes * c.qty;
+    subtotal += v.priceNowKes * c.qty;
     itemCount += c.qty;
     if (v.stock < c.qty) canCheckout = false;
     return `<article class="cart-line">
@@ -460,6 +461,14 @@ function cartView() {
     </article>`;
   }).join('');
   const signed = !!state.user;
+  const deliveryFee = Number(state.settings?.deliveryFeeKes || 0);
+  const vouchers = (state.loyaltyData?.wallet?.vouchers || []).filter(v => v.status === 'issued' && Date.parse(v.expiresAt) > Date.now());
+  const selectedVoucher = vouchers.find(v => String(v.id) === String(state.selectedVoucherId));
+  const discount = !selectedVoucher ? 0
+    : selectedVoucher.type === 'fixed_discount' ? Math.min(subtotal + deliveryFee, selectedVoucher.value)
+      : selectedVoucher.type === 'percentage_discount' ? Math.min(subtotal, Math.round(subtotal * selectedVoucher.value / 100))
+        : selectedVoucher.type === 'free_delivery' ? deliveryFee : 0;
+  const total = Math.max(0, subtotal + deliveryFee - discount);
   return `<div class="cart-page">
     <header class="cart-page-heading"><div><p class="eyebrow">${icon('cart',15)}${t('cart.eyebrow')}</p><h1>${t('cart.title')}</h1><p>${t('cart.pageIntro')}</p></div><a class="cart-continue" href="#/shop">${icon('arrowRight',16)}${t('cart.continueShopping')}</a></header>
     <div class="cart-checkout-layout">
@@ -474,11 +483,15 @@ function cartView() {
       </section>
       <aside class="cart-summary summary">
         <div class="cart-summary-heading"><span class="checkout-mark">${icon('receipt',19)}</span><div><p class="eyebrow">${t('cart.checkoutEyebrow')}</p><h2>${t('cart.checkoutHeading')}</h2></div></div>
-        <div class="cart-total-row"><span>${t('cart.total')}</span><strong>${money(total)}</strong></div>
+        <div class="cart-total-row"><span>${t('cart.subtotal')}</span><strong>${money(subtotal)}</strong></div>
+        ${deliveryFee ? `<div class="cart-total-row"><span>${t('cart.deliveryFee')}</span><strong>${money(deliveryFee)}</strong></div>` : ''}
+        ${discount ? `<div class="cart-total-row loyalty-discount"><span>${t('loyalty.discount')}</span><strong>−${money(discount)}</strong></div>` : ''}
+        <div class="cart-total-row grand-total"><span>${t('cart.total')}</span><strong>${money(total)}</strong></div>
         <div class="cart-detail-note">${icon('info',17)}<p>${t('cart.deliveryNote')} <a href="#/faq">${t('cart.learnMore')}</a></p></div>
         ${signed
           ? `<form class="form cart-checkout-form" data-form="checkout">
               <label>${t('order.delivery')}<textarea name="delivery" required maxlength="500" placeholder="${t('order.deliveryHint')}"></textarea><small>${t('cart.deliveryHint')}</small></label>
+              ${vouchers.length ? `<label>${t('loyalty.applyVoucher')}<select name="voucherId" data-voucher-select><option value="">${t('loyalty.noVoucher')}</option>${vouchers.map(v => `<option value="${v.id}" ${String(v.id) === String(state.selectedVoucherId) ? 'selected' : ''}>${esc(v.name)} · ${esc(v.code)}</option>`).join('')}</select></label>` : ''}
               ${!state.user.referredBy ? `<details class="cart-referral"><summary>${icon('gift',16)}${t('cart.referralPrompt')}</summary><label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocomplete="off"></label></details>` : ''}
               <div class="cart-payment-note"><span>${icon('shield',18)}</span><div><b>${t('cart.paymentHeading')}</b><p>${esc(state.demo ? t('order.demo') : (state.settings.paymentInstructions || t('order.manual')))}</p></div></div>
               <button class="primary block cart-submit" ${canCheckout ? '' : 'disabled'}>${t('cart.checkout')}${icon('arrowRight',18)}</button>
@@ -491,8 +504,14 @@ function cartView() {
 
 // ---------- account ----------
 async function accountView() {
-  const [ref, ord] = await Promise.all([api('GET', `/api/referrals?lang=${lang}`), api('GET', `/api/orders?lang=${lang}`)]);
+  const [ref, ord, loyaltyResponse] = await Promise.all([
+    api('GET', `/api/referrals?lang=${lang}`),
+    api('GET', `/api/orders?lang=${lang}`),
+    api('GET', '/api/loyalty'),
+  ]);
+  state.loyaltyData = loyaltyResponse;
   const u = state.user;
+  const wallet = loyaltyResponse.wallet;
   const progress = ref.progress.map(p => {
     const prod=state.products.find(x=>x.id===p.productId), variants=(prod?.variants||[]).filter(v=>v.stock>=p.rewardUnits);
     const bar=(n,label)=>`<div class="row"><small>${label}</small><b>${n}/${p.required}</b></div><div class="bar"><i style="width:${Math.min(100,n/p.required*100)}%"></i></div>`;
@@ -504,7 +523,42 @@ async function accountView() {
       ${o.delivery?`<p class="muted">${esc(o.delivery)}</p>`:''}${o.paymentStatus==='pending'?`<form class="form" data-form="paymentRef" data-id="${o.id}"><p class="muted">${esc(state.settings.paymentInstructions||t('order.manual'))}</p><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required maxlength="100"></label><button>${t('order.submitRef')}</button><button type="button" class="ghost danger" data-act="cancelOrder" data-id="${o.id}">${t('order.cancel')}</button></form>`:''}
       ${o.totalKes ? `<div class="row" style="margin-top:8px"><small></small><b>${money(o.totalKes)}</b></div>` : ''}
     </div>`).join('');
+  const loyaltyRewards = loyaltyResponse.rewards.map(reward => {
+    const product = reward.product_id ? state.products.find(item => item.id === reward.product_id) : null;
+    const variants = (product?.variants || []).filter(variant => variant.stock > 0);
+    const description = reward.reward_type === 'fixed_discount' ? money(reward.discount_value)
+      : reward.reward_type === 'percentage_discount' ? `${reward.discount_value}%`
+        : reward.reward_type === 'free_product' ? (product?.name || t('loyalty.freeProduct'))
+          : t('loyalty.freeDelivery');
+    return `<article class="loyalty-reward-card"><span class="loyalty-reward-icon">${icon(reward.reward_type === 'free_product' ? 'box' : 'gift',22)}</span>
+      <div><h3>${esc(reward.name)}</h3><p>${esc(reward.description || description)}</p><small>${esc(description)} · ${Number(reward.points_cost).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')}</small></div>
+      <form class="loyalty-redeem-form" data-form="loyaltyRedeem" data-id="${reward.id}">
+        ${reward.reward_type === 'free_product' ? `<label>${t('shop.small')}<select name="variantId" required>${variants.map(variant => `<option value="${variant.id}">${esc(variant.label)} · ${variant.stock}</option>`).join('')}</select></label>` : ''}
+        <button class="primary" ${reward.reward_type === 'free_product' && !variants.length ? 'disabled' : ''}>${t('loyalty.redeem')} · ${Number(reward.points_cost).toLocaleString(LOCALE_TAG[lang])}</button>
+      </form></article>`;
+  }).join('');
+  const vouchers = wallet.vouchers.map(voucher => `<div class="loyalty-voucher"><div><b>${esc(voucher.name)}</b><small>${esc(voucher.code)} · ${t(`loyalty.voucherStatus.${voucher.status}`)}</small></div><small>${t('loyalty.expires')} ${esc(when(voucher.expiresAt))}</small></div>`).join('');
+  const ledger = wallet.ledger.map(entry => `<div class="loyalty-ledger-row"><div><b>${esc(entry.description || t(`loyalty.entry.${entry.type}`))}</b><small>${esc(when(entry.createdAt))} · ${t(`loyalty.entryStatus.${entry.status}`)}</small></div><strong class="${entry.points > 0 ? 'points-positive' : 'points-negative'}">${entry.points > 0 ? '+' : ''}${Number(entry.points).toLocaleString(LOCALE_TAG[lang])}</strong></div>`).join('');
+  const notifications = wallet.notifications.map(note => `<div class="loyalty-notification ${note.readAt ? '' : 'unread'}"><span>${icon(note.kind === 'referral' ? 'users' : 'sparkle',17)}</span><div><b>${esc(note.title)}</b><small>${esc(note.message)} · ${esc(when(note.createdAt))}</small></div>${note.readAt ? '' : `<button type="button" class="ghost" data-act="markLoyaltyRead" data-id="${note.id}" aria-label="${t('loyalty.markRead')}">${icon('check',16)}</button>`}</div>`).join('');
+  const referralWallet = wallet.referrals.map(item => `<div class="loyalty-referral-row"><span>${esc(item.name)}</span><span class="badge ${item.status === 'rewarded' ? 'ok' : 'off'}">${t(`loyalty.referralStatus.${item.status}`)}</span></div>`).join('');
   return `<div class="page-head"><div><h2>${t('acc.hi', { name: esc(u.name.split(' ')[0]) })}</h2></div><button data-act="logout">${t('nav.logout')}</button></div>
+  <section class="loyalty-wallet">
+    <div class="loyalty-wallet-hero"><span class="loyalty-wallet-mark">${icon('sparkle',26)}</span><div><p class="eyebrow">${t('loyalty.wallet')}</p><h2>${Number(wallet.balance).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')}</h2><p>${t('loyalty.pendingPoints', { n: Number(wallet.pending).toLocaleString(LOCALE_TAG[lang]) })}</p></div></div>
+    ${wallet.suspended ? `<p class="loyalty-suspended">${icon('info',17)}${t('loyalty.accountSuspended')}</p>` : ''}
+    <div class="loyalty-wallet-columns">
+      <section><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.marketplace')}</p><h3>${t('loyalty.rewards')}</h3></div></div>
+        <div class="loyalty-reward-grid">${loyaltyRewards || `<p class="muted">${t('loyalty.noRewards')}</p>`}</div>
+      </section>
+      <section><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.yourVouchers')}</p><h3>${t('loyalty.vouchers')}</h3></div></div>
+        <div class="loyalty-voucher-list">${vouchers || `<p class="muted">${t('loyalty.noVouchers')}</p>`}</div>
+        <div class="loyalty-section-title loyalty-history-title"><div><p class="eyebrow">${t('loyalty.accountActivity')}</p><h3>${t('loyalty.pointsHistory')}</h3></div></div>
+        <div class="loyalty-ledger-list">${ledger || `<p class="muted">${t('loyalty.noActivity')}</p>`}</div>
+      </section>
+    </div>
+    <details class="loyalty-notifications"><summary>${icon('mail',17)}${t('loyalty.notifications')} <span>${wallet.notifications.filter(note => !note.readAt).length}</span></summary>
+      <div class="loyalty-notification-list">${notifications || `<p class="muted">${t('loyalty.noNotifications')}</p>`}</div>
+    </details>
+  </section>
   <section class="box" style="margin-bottom:20px">
     <small>${t('acc.code')}</small><br>
     <span class="code">${esc(ref.code)}</span>
@@ -526,7 +580,9 @@ async function accountView() {
       ${orders ? `<div class="stack">${orders}</div>` : `<div class="box muted">${t('acc.noOrders')}</div>`}
     </div>
     <div class="box">
-      <h2>${t('acc.refList')}</h2><div class="stack">${ref.referrals.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="badge ${r.purchases?'ok':'off'}">${t(r.purchases?'acc.purchased':'acc.waiting')}</span></div>`).join('')||`<p class="muted">${t('common.none')}</p>`}</div><hr><h2>${t('acc.inviteTitle')}</h2>
+      <h2>${t('acc.refList')}</h2><div class="stack">${ref.referrals.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="badge ${r.purchases?'ok':'off'}">${t(r.purchases?'acc.purchased':'acc.waiting')}</span></div>`).join('')||`<p class="muted">${t('common.none')}</p>`}</div>
+      ${referralWallet ? `<h3 class="loyalty-referral-heading">${t('loyalty.pointsReferrals')}</h3><div class="stack">${referralWallet}</div>` : ''}
+      <hr><h2>${t('acc.inviteTitle')}</h2>
       <form class="form" data-form="invite">
         <label>Email<textarea name="emails" rows="4" placeholder="friend@example.com, family@example.com"></textarea></label>
         <small>${t('acc.inviteHint')}</small>
@@ -566,7 +622,7 @@ function adminLoginView() {
 
 // ---------- admin ----------
 const ADMIN_PAGES = [
-  ['overview', 'grid'], ['rules', 'gift'], ['products', 'box'],
+  ['overview', 'grid'], ['rules', 'gift'], ['loyalty', 'sparkle'], ['products', 'box'],
   ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
 ];
 
@@ -613,7 +669,7 @@ async function adminView(tab) {
   const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
   const body = cur === 'overview'
     ? adminOverview((await api('GET', '/api/admin/summary')))
-    : await ({ rules: adminRules, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+    : await ({ rules: adminRules, loyalty: adminLoyalty, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
   return adminFrame(cur, body);
 }
 function adminOverview(sum) {
@@ -691,6 +747,93 @@ async function adminRules() {
     <div><button class="primary">${t('admin.activateScheme')}</button></div>
   </form>
   <h2 class="section-title">${t('admin.productRules')}</h2><div class="grid">${products.map(p=>{const r=rules.find(x=>x.product_id===p.id)||{};return `<form class="box form" data-form="productRule" data-id="${p.id}"><h3>${esc(p.name)}</h3><label>${t('admin.required')}<input name="required" type="number" min="1" max="100" value="${r.required??''}" placeholder="${t('admin.inherit')}"></label><label>${t('admin.units')}<input name="rewardUnits" type="number" min="1" max="50" value="${r.reward_units??''}" placeholder="${t('admin.inherit')}"></label>${[['enabled','enabled'],['ownCounts','own_counts']].map(([k,f])=>`<label>${t(k==='enabled'?'admin.enabled':'admin.own')}<select name="${k}">${[[null,'admin.inherit'],[1,'admin.start'],[0,'admin.pause']].map(([v,l])=>`<option value="${v??''}" ${(r[f]??null)===v?'selected':''}>${t(l)}</option>`).join('')}</select></label>`).join('')}<button>${t('admin.save')}</button></form>`}).join('')}</div>`;
+}
+async function adminLoyalty() {
+  const [data, productsResponse, customersResponse] = await Promise.all([
+    api('GET', '/api/admin/loyalty'),
+    api('GET', `/api/admin/products?lang=${lang}`),
+    api('GET', `/api/admin/customers?lang=${lang}`),
+  ]);
+  const { config: c, analytics: a, rules, campaigns, rewards } = data;
+  const products = productsResponse.products;
+  const customers = customersResponse.customers;
+  const productOptions = `<option value="">${t('loyalty.allProducts')}</option>${products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}`;
+  const productRewardOptions = products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  const metrics = [
+    ['loyalty.participants', a.participants], ['loyalty.issued', a.pointsIssued],
+    ['loyalty.redeemedPoints', a.pointsRedeemed], ['loyalty.outstanding', Math.max(0, a.pointsIssued - a.pointsRedeemed - a.pointsReversed)],
+    ['loyalty.activeVouchers', a.activeVouchers], ['loyalty.qualifiedReferrals', a.referralsQualified],
+  ];
+  const chartMax = Math.max(1, ...a.monthly.map(month => Number(month.earned || 0)));
+  const months = a.monthly.map(month => `<div class="loyalty-month"><span>${esc(month.month)}</span><i><b style="width:${Math.max(3, Number(month.earned || 0) / chartMax * 100)}%"></b></i><small>${Number(month.earned || 0).toLocaleString(LOCALE_TAG[lang])}</small></div>`).join('');
+  const ruleLabels = Object.fromEntries(['purchase','registration','first_purchase','referral_registration','referral_purchase'].map(event => [event, t(`loyalty.event.${event}`)]));
+  const ruleRows = rules.map(rule => `<article class="loyalty-admin-row"><div><b>${esc(rule.name)}</b><small>${esc(ruleLabels[rule.event_type] || rule.event_type)} · ${Number(rule.points).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')} · ${esc(rule.category || t('loyalty.allProducts'))}</small></div><div class="loyalty-admin-row-actions"><span class="badge ${rule.active ? 'ok' : 'off'}">${rule.active ? t('admin.live') : t('admin.paused')}</span><button type="button" class="ghost" data-act="loyaltyToggle" data-kind="rules" data-id="${rule.id}" data-on="${rule.active ? 0 : 1}">${rule.active ? t('admin.pause') : t('admin.start')}</button><button type="button" class="ghost danger" data-act="loyaltyDelete" data-kind="rules" data-id="${rule.id}">${t('admin.delete')}</button></div></article>`).join('');
+  const campaignRows = campaigns.map(item => `<article class="loyalty-admin-row"><div><b>${esc(item.name)}</b><small>+${Number(item.bonus_points).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')} · ×${Number(item.multiplier)} · ${esc(item.category || t('loyalty.allProducts'))}</small></div><div class="loyalty-admin-row-actions"><span class="badge ${item.active ? 'ok' : 'off'}">${item.active ? t('admin.live') : t('admin.paused')}</span><button type="button" class="ghost" data-act="loyaltyToggle" data-kind="campaigns" data-id="${item.id}" data-on="${item.active ? 0 : 1}">${item.active ? t('admin.pause') : t('admin.start')}</button><button type="button" class="ghost danger" data-act="loyaltyDelete" data-kind="campaigns" data-id="${item.id}">${t('admin.delete')}</button></div></article>`).join('');
+  const rewardRows = rewards.map(reward => `<article class="loyalty-admin-row"><div><b>${esc(reward.name)}</b><small>${Number(reward.points_cost).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')} · ${t(`loyalty.rewardType.${reward.reward_type}`)}</small></div><div class="loyalty-admin-row-actions"><span class="badge ${reward.active ? 'ok' : 'off'}">${reward.active ? t('admin.live') : t('admin.paused')}</span><button type="button" class="ghost" data-act="loyaltyToggle" data-kind="rewards" data-id="${reward.id}" data-on="${reward.active ? 0 : 1}">${reward.active ? t('admin.pause') : t('admin.start')}</button></div></article>`).join('');
+  return `<section class="loyalty-admin">
+    <header class="loyalty-admin-intro"><div><p class="eyebrow">${t('loyalty.adminEyebrow')}</p><h2>${t('loyalty.adminTitle')}</h2><p>${t('loyalty.adminIntro')}</p></div><a class="btn primary" href="/api/admin/loyalty/export">${icon('upload',17)}${t('loyalty.exportCsv')}</a></header>
+    <div class="stats loyalty-admin-stats">${metrics.map(([label,value]) => `<article class="box stat"><small>${t(label)}</small><b>${Number(value || 0).toLocaleString(LOCALE_TAG[lang])}</b></article>`).join('')}</div>
+    <section class="box loyalty-chart"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.analytics')}</p><h3>${t('loyalty.earnedByMonth')}</h3></div></div>${months || `<p class="muted">${t('loyalty.noAnalytics')}</p>`}</section>
+    <form class="box form loyalty-config-form" data-form="loyaltyConfig">
+      <div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.programControl')}</p><h3>${t('loyalty.settings')}</h3></div><label class="chk"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}>${t('admin.enabled')}</label></div>
+      <p class="loyalty-muted">${t('loyalty.safeDefaults')}</p>
+      <div class="grid2">
+        <label>${t('loyalty.spendThreshold')}<input name="earnSpendKes" type="number" min="1" max="1000000" value="${c.earn_spend_kes}" required></label>
+        <label>${t('loyalty.pointsPerSpend')}<input name="earnPoints" type="number" min="0" max="1000000" value="${c.earn_points}" required></label>
+        <label>${t('loyalty.purchaseBonus')}<input name="purchaseBonusPoints" type="number" min="0" value="${c.purchase_bonus_points}" required></label>
+        <label>${t('loyalty.registrationBonus')}<input name="registrationPoints" type="number" min="0" value="${c.registration_points}" required></label>
+        <label>${t('loyalty.firstPurchaseBonus')}<input name="firstPurchasePoints" type="number" min="0" value="${c.first_purchase_points}" required></label>
+        <label>${t('loyalty.referrerBonus')}<input name="referrerPoints" type="number" min="0" value="${c.referrer_points}" required></label>
+        <label>${t('loyalty.referredBonus')}<input name="referredPoints" type="number" min="0" value="${c.referred_points}" required></label>
+        <label>${t('loyalty.purchaseQualify')}<select name="purchaseQualification"><option value="payment" ${c.purchase_qualification === 'payment' ? 'selected' : ''}>${t('loyalty.onPayment')}</option><option value="delivery" ${c.purchase_qualification === 'delivery' ? 'selected' : ''}>${t('loyalty.onDelivery')}</option></select></label>
+        <label>${t('loyalty.referralQualify')}<select name="referralQualification"><option value="registration" ${c.referral_qualification === 'registration' ? 'selected' : ''}>${t('loyalty.onRegistration')}</option><option value="first_purchase" ${c.referral_qualification === 'first_purchase' ? 'selected' : ''}>${t('loyalty.onFirstPurchase')}</option></select></label>
+        <label>${t('loyalty.referralMinimum')}<input name="referralMinOrderKes" type="number" min="0" value="${c.referral_min_order_kes}"></label>
+        <label>${t('loyalty.referralCap')}<input name="referralMaxPerCustomer" type="number" min="0" value="${c.referral_max_per_customer}"><small>${t('loyalty.zeroUnlimited')}</small></label>
+        <label>${t('loyalty.referralWindow')}<input name="referralValidDays" type="number" min="0" value="${c.referral_valid_days}"><small>${t('loyalty.zeroUnlimited')}</small></label>
+        <label>${t('loyalty.pointsExpiry')}<input name="pointsExpireDays" type="number" min="0" value="${c.points_expire_days}"><small>${t('loyalty.zeroUnlimited')}</small></label>
+        <label>${t('loyalty.redemptionCap')}<input name="maxRedemptionsPerUser" type="number" min="0" value="${c.max_redemptions_per_user}"><small>${t('loyalty.zeroUnlimited')}</small></label>
+        <label>${t('loyalty.deliveryFee')}<input name="deliveryFeeKes" type="number" min="0" value="${c.delivery_fee_kes}" required><small>${t('loyalty.deliveryFeeHint')}</small></label>
+      </div>
+      <button class="primary">${t('admin.save')}</button>
+    </form>
+    <div class="loyalty-admin-columns">
+      <section class="box"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.rulesEyebrow')}</p><h3>${t('loyalty.earningRules')}</h3></div></div>
+        <form class="form loyalty-compact-form" data-form="loyaltyRule">
+          <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
+          <div class="grid2"><label>${t('loyalty.eventType')}<select name="eventType">${Object.entries(ruleLabels).map(([event,label]) => `<option value="${event}">${label}</option>`).join('')}</select></label><label>${t('loyalty.points')}<input name="points" type="number" min="0" value="0" required></label></div>
+          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<select name="category"><option value="">${t('loyalty.allProducts')}</option>${['personal','household','automotive','other'].map(category=>`<option value="${category}">${t('cat.'+category)}</option>`).join('')}</select></label></div>
+          <div class="grid2"><label>${t('loyalty.multiplier')}<input name="multiplier" type="number" min="0" max="1000" step="0.1" value="1"></label><label>${t('loyalty.referralMinimum')}<input name="minOrderKes" type="number" min="0" value="0"></label></div>
+          <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div>
+          <button>${t('loyalty.addRule')}</button>
+        </form><div class="loyalty-admin-list">${ruleRows || `<p class="muted">${t('loyalty.noRules')}</p>`}</div>
+      </section>
+      <section class="box"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.campaignEyebrow')}</p><h3>${t('loyalty.campaigns')}</h3></div></div>
+        <form class="form loyalty-compact-form" data-form="loyaltyCampaign">
+          <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
+          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<select name="category"><option value="">${t('loyalty.allProducts')}</option>${['personal','household','automotive','other'].map(category=>`<option value="${category}">${t('cat.'+category)}</option>`).join('')}</select></label></div>
+          <div class="grid2"><label>${t('loyalty.bonusPoints')}<input name="bonusPoints" type="number" min="0" value="0" required></label><label>${t('loyalty.multiplier')}<input name="multiplier" type="number" min="1" max="1000" step="0.1" value="1"></label></div>
+          <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div>
+          <button>${t('loyalty.addCampaign')}</button>
+        </form><div class="loyalty-admin-list">${campaignRows || `<p class="muted">${t('loyalty.noCampaigns')}</p>`}</div>
+      </section>
+      <section class="box"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.marketplace')}</p><h3>${t('loyalty.rewardCatalog')}</h3></div></div>
+        <form class="form loyalty-compact-form" data-form="loyaltyReward">
+          <label>${t('auth.name')}<input name="name" required maxlength="100"></label><label>${t('admin.description')}<textarea name="description" maxlength="500"></textarea></label>
+          <div class="grid2"><label>${t('loyalty.rewardTypeLabel')}<select name="rewardType"><option value="fixed_discount">${t('loyalty.rewardType.fixed_discount')}</option><option value="percentage_discount">${t('loyalty.rewardType.percentage_discount')}</option><option value="free_product">${t('loyalty.rewardType.free_product')}</option><option value="free_delivery">${t('loyalty.rewardType.free_delivery')}</option></select></label><label>${t('loyalty.pointsCost')}<input name="pointsCost" type="number" min="1" required></label></div>
+          <div class="grid2"><label>${t('loyalty.discountValue')}<input name="discountValue" type="number" min="0" value="0"></label><label>${t('loyalty.productScope')}<select name="productId"><option value="">—</option>${productRewardOptions}</select></label></div>
+          <div class="grid2"><label>${t('loyalty.inventoryLimit')}<input name="inventoryLimit" type="number" min="0" value="0"></label><label>${t('loyalty.voucherValidity')}<input name="validDays" type="number" min="1" max="3650" value="30"></label></div>
+          <button>${t('loyalty.addReward')}</button>
+        </form><div class="loyalty-admin-list">${rewardRows || `<p class="muted">${t('loyalty.noRewards')}</p>`}</div>
+      </section>
+      <section class="box"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.customerControl')}</p><h3>${t('loyalty.manualAdjustment')}</h3></div></div>
+        <form class="form loyalty-compact-form" data-form="loyaltyAdjust">
+          <label>${t('admin.customer')}<select name="userId" required>${customers.map(customer=>`<option value="${customer.id}">${esc(customer.name)} · ${esc(customer.email)}</option>`).join('')}</select></label>
+          <div class="grid2"><label>${t('loyalty.pointsAdjustment')}<input name="points" type="number" min="-1000000" max="1000000" required></label><label>${t('loyalty.reason')}<input name="reason" maxlength="240" required></label></div>
+          <button>${t('loyalty.applyAdjustment')}</button>
+        </form><div class="loyalty-customer-controls">${customers.map(customer=>`<div class="loyalty-admin-row"><div><b>${esc(customer.name)}</b><small>${Number(customer.loyaltyPoints||0).toLocaleString(LOCALE_TAG[lang])} ${t('loyalty.points')}</small></div><button type="button" class="ghost ${customer.loyaltySuspended?'':'danger'}" data-act="suspendLoyalty" data-id="${customer.id}" data-suspended="${customer.loyaltySuspended?'1':'0'}">${t(customer.loyaltySuspended?'loyalty.unsuspend':'loyalty.suspend')}</button></div>`).join('')}</div>
+      </section>
+    </div>
+  </section>`;
 }
 function updateRewardSimulator(root) {
   const values = name => Math.max(0, Number(root.querySelector(`[name="${name}"]`)?.value) || 0);
@@ -790,13 +933,18 @@ async function adminPromos() {
 }
 async function adminOrders() {
   const { orders } = await api('GET', `/api/admin/orders?lang=${lang}`);
-  return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><p>${o.items.map(i=>`${i.qty}× ${esc(i.productName)} · ${esc(i.variantLabel)} ${i.isFree?t('acc.free'):''}`).join('<br>')}</p><p class="muted">${esc(o.delivery||'—')}</p>${o.paymentStatus==='pending'?`<form class="form" data-form="confirmPayment" data-id="${o.id}"><p class="muted">${t('admin.verify')}</p><div class="grid2"><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required></label><label>${t('admin.amount')}<input type="number" name="amount" required min="1"></label></div><button class="primary">${t('admin.confirmPayment')}</button><button type="button" data-act="adminStatus" data-id="${o.id}" data-status="cancelled">${t('order.cancel')}</button></form>`:({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]?`<button data-act="adminStatus" data-id="${o.id}" data-status="${{confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]}">${t('status.'+({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]))}</button>`:'')}</article>`).join('')||t('acc.noOrders')}</div>`;
+  return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><p>${o.items.map(i=>`${i.qty}× ${esc(i.productName)} · ${esc(i.variantLabel)} ${i.isFree?t('acc.free'):''}`).join('<br>')}</p><p class="muted">${esc(o.delivery||'—')}</p>
+    ${o.deliveryKes || o.discountKes ? `<div class="loyalty-order-metadata"><span>${t('cart.deliveryFee')}: ${money(o.deliveryKes)}</span><span>${t('loyalty.discount')}: ${money(o.discountKes)}</span></div>` : ''}
+    ${o.paymentStatus==='pending'?`<form class="form" data-form="confirmPayment" data-id="${o.id}"><p class="muted">${t('admin.verify')}</p><div class="grid2"><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required></label><label>${t('admin.amount')}<input type="number" name="amount" required min="1"></label></div><button class="primary">${t('admin.confirmPayment')}</button><button type="button" data-act="adminStatus" data-id="${o.id}" data-status="cancelled">${t('order.cancel')}</button></form>`:({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]?`<button data-act="adminStatus" data-id="${o.id}" data-status="${{confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]}">${t('status.'+({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]))}</button>`:'')}
+    ${o.paymentStatus==='paid'&&!['cancelled','refunded'].includes(o.status)?`<button type="button" class="ghost danger" data-act="refundOrder" data-id="${o.id}">${t('loyalty.recordRefund')}</button>`:''}
+    </article>`).join('')||t('acc.noOrders')}</div>`;
 }
 async function adminCustomers() {
   const { customers } = await api('GET', `/api/admin/customers?lang=${lang}`);
-  return `<div class="table"><table><thead><tr><th>${t('admin.customer')}</th><th>${t('admin.code')}</th><th>${t('admin.referrer')}</th><th>${t('admin.referrals')}</th><th>${t('admin.progress')}</th><th>${t('admin.claimed')}</th></tr></thead><tbody>
+  return `<div class="table"><table><thead><tr><th>${t('admin.customer')}</th><th>${t('admin.code')}</th><th>${t('admin.referrer')}</th><th>${t('admin.referrals')}</th><th>${t('admin.progress')}</th><th>${t('admin.claimed')}</th><th>${t('loyalty.points')}</th><th>${t('loyalty.status')}</th></tr></thead><tbody>
     ${customers.map(c => `<tr><td><b>${esc(c.name)}</b><br><small>${esc(c.email)}</small></td><td>${esc(c.code)}</td><td>${esc(c.referrer || '—')}</td><td>${c.referredCount}</td>
-      <td>${c.progress.map(p => `${esc(p.name)}: ${p.count}/${c.required}`).join('<br>') || '—'}</td><td>${c.rewardsClaimed}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">—</td></tr>`}
+      <td>${c.progress.map(p => `${esc(p.name)}: ${p.count}/${c.required}`).join('<br>') || '—'}</td><td>${c.rewardsClaimed}</td>
+      <td>${Number(c.loyaltyPoints || 0).toLocaleString(LOCALE_TAG[lang])}</td><td><button type="button" class="ghost ${c.loyaltySuspended ? '' : 'danger'}" data-act="suspendLoyalty" data-id="${c.id}" data-suspended="${c.loyaltySuspended ? '1' : '0'}">${t(c.loyaltySuspended ? 'loyalty.unsuspend' : 'loyalty.suspend')}</button></td></tr>`).join('') || `<tr><td colspan="8" class="muted">—</td></tr>`}
     </tbody></table></div>`;
 }
 
@@ -851,6 +999,33 @@ const ACTIONS = {
   },
   async promoDel(id) {
     try { await api('DELETE', `/api/admin/promotions/${id}`); render(); } catch (e) { fail(e); }
+  },
+  async loyaltyToggle(id, el) {
+    const endpoint = `/api/admin/loyalty/${el.dataset.kind}/${id}`;
+    try { await api('PATCH', endpoint, { active: el.dataset.on === '1' }); toast(t('admin.saved')); render(); }
+    catch (e) { fail(e); }
+  },
+  async loyaltyDelete(id, el) {
+    if (!confirm(t('loyalty.deleteConfirm'))) return;
+    try { await api('DELETE', `/api/admin/loyalty/${el.dataset.kind}/${id}`); toast(t('admin.saved')); render(); }
+    catch (e) { fail(e); }
+  },
+  async suspendLoyalty(id, el) {
+    const suspended = el.dataset.suspended !== '1';
+    if (!confirm(t(suspended ? 'loyalty.suspendConfirm' : 'loyalty.unsuspendConfirm'))) return;
+    try { await api('PATCH', `/api/admin/customers/${id}/loyalty`, { suspended }); toast(t('admin.saved')); render(); }
+    catch (e) { fail(e); }
+  },
+  async markLoyaltyRead(id) {
+    try { await api('PATCH', `/api/loyalty/notifications/${id}`, {}); render(); }
+    catch (e) { fail(e); }
+  },
+  async refundOrder(id) {
+    const reason = prompt(t('loyalty.refundReason'));
+    if (!reason?.trim()) return;
+    if (!confirm(t('loyalty.refundConfirm'))) return;
+    try { await api('POST', `/api/admin/orders/${id}/refund`, { reason: reason.trim() }); toast(t('loyalty.refundRecorded')); render(); }
+    catch (e) { fail(e); }
   },
   async deleteVariant(id, el) {
     if (!confirm(t('admin.deleteVariantConfirm'))) return;
@@ -929,7 +1104,7 @@ function moveProductGallery(direction) {
 
 const FORMS = {
   search(f){search=f.q.value;render();},
-  async checkout(f){try{checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey});state.cart=[];saveCart();checkoutKey=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
+  async checkout(f){try{checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey,voucherId:f.elements.voucherId?.value||null});state.cart=[];saveCart();checkoutKey=null;state.selectedVoucherId='';state.loyaltyData=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':r.paymentStatus==='free'?'loyalty.orderApplied':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
   async claim(f){try{const id=f.dataset.id;claimKeys[id] ||= key();await api('POST','/api/rewards/claim',{productId:+id,variantId:+f.variantId.value,delivery:f.delivery.value,requestKey:claimKeys[id]});delete claimKeys[id];toast(t('acc.claimed.ok'));render();}catch(e){fail(e);}},
   async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
   async confirmPayment(f){if(!confirm(t('admin.verify')))return;try{await api('POST',`/api/admin/orders/${f.dataset.id}/confirm`,{reference:f.reference.value,amount:+f.amount.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
@@ -1036,6 +1211,80 @@ const FORMS = {
       toast(t('admin.saved')); render();
     } catch (e) { fail(e); }
   },
+  async loyaltyRedeem(f) {
+    try {
+      const id = f.dataset.id;
+      redeemKeys[id] ||= key();
+      await api('POST', '/api/loyalty/redeem', {
+        rewardId: Number(id),
+        variantId: f.elements.namedItem('variantId')?.value || null,
+        requestKey: redeemKeys[id],
+      });
+      delete redeemKeys[id];
+      state.loyaltyData = null;
+      toast(t('loyalty.redeemed'));
+      render();
+    } catch (e) { fail(e); }
+  },
+  async loyaltyConfig(f) {
+    const value = name => Number(f.elements.namedItem(name).value);
+    try {
+      await api('PUT', '/api/admin/loyalty/config', {
+        enabled: f.enabled.checked,
+        earnSpendKes: value('earnSpendKes'), earnPoints: value('earnPoints'),
+        purchaseBonusPoints: value('purchaseBonusPoints'), registrationPoints: value('registrationPoints'),
+        firstPurchasePoints: value('firstPurchasePoints'), referrerPoints: value('referrerPoints'),
+        referredPoints: value('referredPoints'), referralQualification: f.referralQualification.value,
+        purchaseQualification: f.purchaseQualification.value, referralMinOrderKes: value('referralMinOrderKes'),
+        referralMaxPerCustomer: value('referralMaxPerCustomer'), referralValidDays: value('referralValidDays'),
+        pointsExpireDays: value('pointsExpireDays'), maxRedemptionsPerUser: value('maxRedemptionsPerUser'),
+        deliveryFeeKes: value('deliveryFeeKes'),
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async loyaltyReward(f) {
+    try {
+      await api('POST', '/api/admin/loyalty/rewards', {
+        name: f.name.value, description: f.description.value, rewardType: f.rewardType.value,
+        pointsCost: Number(f.pointsCost.value), discountValue: Number(f.discountValue.value || 0),
+        productId: f.rewardType.value === 'free_product' ? (f.productId.value || null) : null, inventoryLimit: Number(f.inventoryLimit.value || 0),
+        validDays: Number(f.validDays.value || 30),
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async loyaltyRule(f) {
+    try {
+      await api('POST', '/api/admin/loyalty/rules', {
+        name: f.name.value, eventType: f.eventType.value, productId: f.productId.value || null,
+        category: f.category.value || null, points: Number(f.points.value),
+        multiplier: Number(f.multiplier.value || 1), minOrderKes: Number(f.minOrderKes.value || 0),
+        startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : null,
+        endsAt: f.endsAt.value ? new Date(f.endsAt.value).toISOString() : null,
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async loyaltyCampaign(f) {
+    try {
+      await api('POST', '/api/admin/loyalty/campaigns', {
+        name: f.name.value, productId: f.productId.value || null, category: f.category.value || null,
+        bonusPoints: Number(f.bonusPoints.value), multiplier: Number(f.multiplier.value || 1),
+        startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : null,
+        endsAt: f.endsAt.value ? new Date(f.endsAt.value).toISOString() : null,
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
+  async loyaltyAdjust(f) {
+    try {
+      await api('POST', '/api/admin/loyalty/adjustments', {
+        userId: Number(f.userId.value), points: Number(f.points.value), reason: f.reason.value,
+      });
+      toast(t('admin.saved')); render();
+    } catch (e) { fail(e); }
+  },
 };
 
 // Delegated events: works for elements rendered later.
@@ -1109,6 +1358,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='category'){category=e.target.value;render();}
+  if(e.target.matches('[data-voucher-select]')){state.selectedVoucherId=e.target.value;checkoutKey=null;render();}
   const sim=e.target.closest('[data-simulator]');if(sim)updateRewardSimulator(sim);
   if(e.target.matches('[data-variant-select]')){
     const card=e.target.closest('.product-card'), option=e.target.selectedOptions[0];

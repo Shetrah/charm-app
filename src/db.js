@@ -108,6 +108,9 @@ async function open(file) {
     await add('orders','request_key','TEXT');
     await add('orders','confirmed_by','INTEGER');
     await add('orders','confirmed_at','TEXT');
+    await add('orders','delivery_kes','INTEGER NOT NULL DEFAULT 0');
+    await add('orders','discount_kes','INTEGER NOT NULL DEFAULT 0');
+    await add('users','loyalty_suspended','INTEGER NOT NULL DEFAULT 0');
     await add('products','image_url',"TEXT NOT NULL DEFAULT ''");
     await add('variants','image_url',"TEXT NOT NULL DEFAULT ''");
     await add('order_items','variant_label_en',"TEXT NOT NULL DEFAULT ''");
@@ -122,6 +125,85 @@ async function open(file) {
       CREATE TABLE IF NOT EXISTS product_rules (product_id INTEGER PRIMARY KEY REFERENCES products(id), required INTEGER, reward_units INTEGER, enabled INTEGER, own_counts INTEGER);
       CREATE TABLE IF NOT EXISTS reward_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, product_id INTEGER NOT NULL, order_id INTEGER NOT NULL REFERENCES orders(id), kind TEXT NOT NULL, units INTEGER NOT NULL, created_at TEXT DEFAULT (datetime('now')));
       CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));`);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS loyalty_configuration (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        enabled INTEGER NOT NULL DEFAULT 0,
+        earn_spend_kes INTEGER NOT NULL DEFAULT 100,
+        earn_points INTEGER NOT NULL DEFAULT 0,
+        purchase_bonus_points INTEGER NOT NULL DEFAULT 0,
+        registration_points INTEGER NOT NULL DEFAULT 0,
+        first_purchase_points INTEGER NOT NULL DEFAULT 0,
+        referrer_points INTEGER NOT NULL DEFAULT 0,
+        referred_points INTEGER NOT NULL DEFAULT 0,
+        referral_qualification TEXT NOT NULL DEFAULT 'first_purchase',
+        purchase_qualification TEXT NOT NULL DEFAULT 'payment',
+        referral_min_order_kes INTEGER NOT NULL DEFAULT 0,
+        referral_max_per_customer INTEGER NOT NULL DEFAULT 0,
+        referral_valid_days INTEGER NOT NULL DEFAULT 0,
+        points_expire_days INTEGER NOT NULL DEFAULT 0,
+        max_redemptions_per_user INTEGER NOT NULL DEFAULT 0,
+        delivery_fee_kes INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO loyalty_configuration(singleton) VALUES(1);
+      CREATE TABLE IF NOT EXISTS loyalty_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, event_type TEXT NOT NULL,
+        product_id INTEGER REFERENCES products(id) ON DELETE CASCADE, category TEXT,
+        points INTEGER NOT NULL DEFAULT 0, multiplier REAL NOT NULL DEFAULT 1,
+        min_order_kes INTEGER NOT NULL DEFAULT 0, starts_at TEXT, ends_at TEXT,
+        active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_campaigns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+        product_id INTEGER REFERENCES products(id) ON DELETE CASCADE, category TEXT,
+        bonus_points INTEGER NOT NULL DEFAULT 0, multiplier REAL NOT NULL DEFAULT 1,
+        starts_at TEXT, ends_at TEXT, active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+        points_delta INTEGER NOT NULL CHECK (points_delta <> 0), entry_type TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'posted', description TEXT NOT NULL DEFAULT '',
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+        related_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        expires_at TEXT, idempotency_key TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_referrals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        referrer_id INTEGER NOT NULL REFERENCES users(id),
+        referred_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+        status TEXT NOT NULL DEFAULT 'registered', order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')), qualified_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_rewards (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        reward_type TEXT NOT NULL, points_cost INTEGER NOT NULL, discount_value INTEGER NOT NULL DEFAULT 0,
+        product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT,
+        inventory_limit INTEGER NOT NULL DEFAULT 0, valid_days INTEGER NOT NULL DEFAULT 30,
+        active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_vouchers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+        reward_id INTEGER REFERENCES loyalty_rewards(id) ON DELETE SET NULL,
+        code TEXT NOT NULL UNIQUE, reward_name TEXT NOT NULL, reward_type TEXT NOT NULL,
+        discount_value INTEGER NOT NULL DEFAULT 0,
+        product_id INTEGER REFERENCES products(id) ON DELETE RESTRICT,
+        variant_id INTEGER REFERENCES variants(id) ON DELETE SET NULL,
+        request_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'issued',
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+        issued_at TEXT NOT NULL DEFAULT (datetime('now')), expires_at TEXT NOT NULL,
+        UNIQUE(user_id,request_key)
+      );
+      CREATE TABLE IF NOT EXISTS loyalty_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL,
+        read_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS loyalty_ledger_user_time_idx ON loyalty_ledger(user_id,created_at DESC);
+      CREATE INDEX IF NOT EXISTS loyalty_vouchers_user_idx ON loyalty_vouchers(user_id,status,expires_at);
+      CREATE INDEX IF NOT EXISTS loyalty_referrals_referrer_idx ON loyalty_referrals(referrer_id,created_at DESC);
+    `);
   })();
   return db;
 }

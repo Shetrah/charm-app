@@ -64,7 +64,7 @@ async function placeOrder(db, user, lines, options = {}) {
     error.code = error.message;
     throw error;
   }
-  const result = await db.rpc('place_order', {
+  const result = await db.rpc('place_order_with_voucher', {
     p_user_id: user.id,
     p_lines: lines,
     p_delivery: options.delivery,
@@ -72,6 +72,7 @@ async function placeOrder(db, user, lines, options = {}) {
     p_ref: options.ref || null,
     p_payment_ref: options.paymentRef || null,
     p_demo: !!options.demo,
+    p_voucher_id: options.voucherId || null,
   });
   return throwIfError(result);
 }
@@ -82,6 +83,8 @@ function orderInfo(order) {
     status: order.status,
     delivery: order.delivery,
     paymentRef: order.payment_ref,
+    deliveryKes: Number(order.delivery_kes || 0),
+    discountKes: Number(order.discount_kes || 0),
   };
 }
 
@@ -113,6 +116,8 @@ async function ordersFor(db, userId, lang) {
   return Promise.all(orders.map(async order => ({
     id: order.id,
     totalKes: order.total_kes,
+    deliveryKes: Number(order.delivery_kes || 0),
+    discountKes: Number(order.discount_kes || 0),
     createdAt: order.created_at,
     ...orderInfo(order),
     items: await itemsOf(db, order.id, lang),

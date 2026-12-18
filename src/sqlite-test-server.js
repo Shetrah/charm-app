@@ -8,6 +8,7 @@ const { claimReward, rewardState, RuleError } = require('./referral');
 const shop = require('./shop');
 const { sendReferralInvite } = require('./mailer');
 const { saveProductImage, removeProductImage } = require('./storage');
+const loyalty = require('./loyalty-test');
 
 async function createApp({ dbFile } = {}) {
   const demo = process.env.CHARM_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production';
@@ -56,6 +57,8 @@ async function createApp({ dbFile } = {}) {
     h.push(now); hits.set(key, h); return true;
   };
   const audit=(id,action,details)=>db.prepare('INSERT INTO admin_audit(admin_id,action,details) VALUES(?,?,?)').run(id,action,JSON.stringify(details));
+  const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  const validCategory = value => value == null || ['personal','household','automotive','other'].includes(value);
   const publicUser = u => ({
     id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, lang: u.lang, referralCode: u.referral_code, referredBy: u.referred_by,
   });
@@ -79,6 +82,7 @@ async function createApp({ dbFile } = {}) {
       if (error.code === '23505' && error.constraint === 'users_email_key') return res.status(409).json({ error: 'email_taken' });
       throw error;
     }
+    await loyalty.awardRegistration(db, id);
     res.cookie('sid', await auth.createSession(db, id), { ...cookieOpts, maxAge: auth.SESSION_DAYS * 864e5 });
     res.status(201).json({ user: publicUser(await db.prepare('SELECT * FROM users WHERE id = ?').get(id)), referredByApplied: !!referrer });
   }));
@@ -114,7 +118,12 @@ async function createApp({ dbFile } = {}) {
 
   // ---- shop ----
   app.get('/api/products', handle(async (req, res) => {
-    res.json({ products: await shop.listProducts(db, langOf(req)), settings: await db0.getSettings(db), demo });
+    const config = await loyalty.configOf(db);
+    res.json({
+      products: await shop.listProducts(db, langOf(req)),
+      settings: { ...await db0.getSettings(db), deliveryFeeKes: config.delivery_fee_kes },
+      demo,
+    });
   }));
 
   app.post('/api/orders', requireUser, handle(async (req, res) => {
@@ -122,7 +131,8 @@ async function createApp({ dbFile } = {}) {
     const b=req.body||{}, lines=Array.isArray(b.lines)?b.lines.map(l=>({variantId:Number(l?.variantId),qty:Number(l?.qty)})):[];
     if(typeof b.delivery!=='string'||!b.delivery.trim()||b.delivery.length>500||typeof b.requestKey!=='string'||!b.requestKey||b.requestKey.length>100) throw new RuleError('invalid_input');
     if(b.paymentRef && (typeof b.paymentRef!=='string'||b.paymentRef.length>100)) throw new RuleError('invalid_input');
-    const orderId=await shop.placeOrder(db,req.user,lines,{demo,delivery:b.delivery.trim(),requestKey:b.requestKey,ref:b.ref,paymentRef:b.paymentRef?.trim().toUpperCase()});
+    if(b.voucherId!=null&&(!Number.isInteger(Number(b.voucherId))||Number(b.voucherId)<1))throw new RuleError('invalid_input');
+    const orderId=await shop.placeOrder(db,req.user,lines,{demo,delivery:b.delivery.trim(),requestKey:b.requestKey,ref:b.ref,paymentRef:b.paymentRef?.trim().toUpperCase(),voucherId:b.voucherId==null?null:Number(b.voucherId)});
     res.status(201).json({orderId,paymentStatus:(await db.prepare('SELECT payment_status FROM orders WHERE id=?').get(orderId)).payment_status});
   }));
 
@@ -174,12 +184,179 @@ async function createApp({ dbFile } = {}) {
     res.status(201).json({orderId});
   }));
 
+  app.get('/api/loyalty', requireUser, handle(async (req, res) => {
+    if (req.user.role !== 'customer') throw new RuleError('forbidden');
+    const cfg = await loyalty.configOf(db);
+    res.json({
+      wallet: await loyalty.wallet(db, req.user.id),
+      rewards: await db.prepare('SELECT * FROM loyalty_rewards WHERE active=1 ORDER BY points_cost').all(),
+      enabled: !!cfg.enabled,
+    });
+  }));
+  app.post('/api/loyalty/redeem', requireUser, handle(async (req, res) => {
+    const body = req.body || {};
+    if (req.user.role !== 'customer' || !Number.isInteger(Number(body.rewardId)) ||
+        Number(body.rewardId) < 1 || typeof body.requestKey !== 'string' ||
+        !body.requestKey || body.requestKey.length > 100 ||
+        (body.variantId != null && (!Number.isInteger(Number(body.variantId)) || Number(body.variantId) < 1))) {
+      throw new RuleError('invalid_input');
+    }
+    const voucher = await loyalty.redeem(db, req.user.id, Number(body.rewardId),
+      body.variantId == null ? null : Number(body.variantId), body.requestKey);
+    res.status(201).json({ voucher: loyalty.publicVoucher(voucher) });
+  }));
+  app.patch('/api/loyalty/notifications/:id', requireUser, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) throw new RuleError('invalid_input');
+    await db.prepare('UPDATE loyalty_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?').run(id, req.user.id);
+    res.json({ ok: true });
+  }));
+
   // ---- admin ----
   app.get('/api/admin/summary', requireAdmin, handle(async (req, res) => {
     const s = await db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN payment_status='paid' THEN total_kes ELSE 0 END), 0) AS revenue, SUM(CASE WHEN payment_status='pending' THEN 1 ELSE 0 END) AS pending FROM orders`).get();
     const free = (await db.prepare(`SELECT COALESCE(SUM(qty), 0) AS n FROM order_items WHERE is_free = 1`).get()).n;
     const customers = (await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'customer'`).get()).n;
     res.json({ orders: s.orders, pending:s.pending||0, revenueKes: s.revenue, freeBottles: free, customers, settings: await db0.getSettings(db) });
+  }));
+
+  app.get('/api/admin/loyalty', requireAdmin, handle(async (req, res) => {
+    const config = await loyalty.configOf(db);
+    const issued = (await db.prepare("SELECT COALESCE(SUM(CASE WHEN points_delta>0 AND status IN ('posted','pending') THEN points_delta ELSE 0 END),0) AS n FROM loyalty_ledger").get()).n;
+    const redeemed = (await db.prepare("SELECT COALESCE(-SUM(points_delta),0) AS n FROM loyalty_ledger WHERE entry_type='redemption'").get()).n;
+    const reversed = (await db.prepare("SELECT COALESCE(-SUM(points_delta),0) AS n FROM loyalty_ledger WHERE entry_type IN ('reversal','expiry')").get()).n;
+    const monthStart = new Date();
+    monthStart.setMonth(monthStart.getMonth() - 11, 1);
+    const monthly = await db.prepare(`SELECT substr(created_at,1,7) AS month,
+      SUM(CASE WHEN points_delta>0 THEN points_delta ELSE 0 END) AS earned,
+      -SUM(CASE WHEN entry_type='redemption' THEN points_delta ELSE 0 END) AS redeemed
+      FROM loyalty_ledger WHERE created_at>=? GROUP BY substr(created_at,1,7) ORDER BY month`)
+      .all(monthStart.toISOString().slice(0, 7));
+    const analytics = {
+      customers: (await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='customer'").get()).n,
+      participants: (await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM loyalty_ledger').get()).n,
+      pointsIssued: issued, pointsRedeemed: redeemed, pointsReversed: reversed,
+      activeVouchers: (await db.prepare("SELECT COUNT(*) AS n FROM loyalty_vouchers WHERE status='issued' AND expires_at>CURRENT_TIMESTAMP").get()).n,
+      rewardsRedeemed: (await db.prepare("SELECT COUNT(*) AS n FROM loyalty_ledger WHERE entry_type='redemption'").get()).n,
+      referralsQualified: (await db.prepare("SELECT COUNT(*) AS n FROM loyalty_referrals WHERE status='rewarded'").get()).n,
+      monthly,
+    };
+    res.json({
+      config,
+      rules: await db.prepare('SELECT * FROM loyalty_rules ORDER BY id DESC').all(),
+      campaigns: await db.prepare('SELECT * FROM loyalty_campaigns ORDER BY id DESC').all(),
+      rewards: await db.prepare('SELECT * FROM loyalty_rewards ORDER BY id DESC').all(),
+      analytics,
+    });
+  }));
+  app.put('/api/admin/loyalty/config', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const fields = {
+      earnSpendKes: ['earn_spend_kes', 1, 1000000],
+      earnPoints: ['earn_points', 0, 1000000],
+      purchaseBonusPoints: ['purchase_bonus_points', 0, 1000000],
+      registrationPoints: ['registration_points', 0, 1000000],
+      firstPurchasePoints: ['first_purchase_points', 0, 1000000],
+      referrerPoints: ['referrer_points', 0, 1000000],
+      referredPoints: ['referred_points', 0, 1000000],
+      referralMinOrderKes: ['referral_min_order_kes', 0, 100000000],
+      referralMaxPerCustomer: ['referral_max_per_customer', 0, 1000000],
+      referralValidDays: ['referral_valid_days', 0, 3650],
+      pointsExpireDays: ['points_expire_days', 0, 3650],
+      maxRedemptionsPerUser: ['max_redemptions_per_user', 0, 1000000],
+      deliveryFeeKes: ['delivery_fee_kes', 0, 100000000],
+    };
+    const updates = [];
+    const values = [];
+    for (const [field, [column, min, max]] of Object.entries(fields)) {
+      if (body[field] === undefined) continue;
+      if (!Number.isInteger(body[field]) || body[field] < min || body[field] > max) throw new RuleError('invalid_input');
+      updates.push(`${column}=?`); values.push(body[field]);
+    }
+    if (body.enabled !== undefined) {
+      if (typeof body.enabled !== 'boolean') throw new RuleError('invalid_input');
+      updates.push('enabled=?'); values.push(Number(body.enabled));
+    }
+    if (body.referralQualification !== undefined) {
+      if (!['registration', 'first_purchase'].includes(body.referralQualification)) throw new RuleError('invalid_input');
+      updates.push('referral_qualification=?'); values.push(body.referralQualification);
+    }
+    if (body.purchaseQualification !== undefined) {
+      if (!['payment', 'delivery'].includes(body.purchaseQualification)) throw new RuleError('invalid_input');
+      updates.push('purchase_qualification=?'); values.push(body.purchaseQualification);
+    }
+    await db.transaction(async () => {
+      if (updates.length) await db.prepare(`UPDATE loyalty_configuration SET ${updates.join(',')} WHERE singleton=1`).run(...values);
+      await audit(req.user.id, 'loyalty_configuration', body);
+    })();
+    res.json({ config: await loyalty.configOf(db) });
+  }));
+  app.get('/api/admin/loyalty/export', requireAdmin, handle(async (_req, res) => {
+    const entries = await db.prepare(`SELECT l.*,u.name AS customer_name,u.email AS customer_email
+      FROM loyalty_ledger l JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 10000`).all();
+    const quote = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const rows = [
+      ['id','user_id','customer_name','customer_email','points','type','status','description','order_id','created_at'],
+      ...entries.map(entry => [entry.id,entry.user_id,entry.customer_name,entry.customer_email,
+        entry.points_delta,entry.entry_type,entry.status,entry.description,entry.order_id,entry.created_at]),
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="charm-loyalty-ledger.csv"');
+    res.end(rows.map(row => row.map(quote).join(',')).join('\r\n'));
+  }));
+  app.post('/api/admin/loyalty/adjustments', requireAdmin, handle(async (req, res) => {
+    const body=req.body||{};
+    if(!Number.isInteger(Number(body.userId))||Number(body.userId)<1||!Number.isInteger(body.points)||body.points===0||Math.abs(body.points)>1000000||typeof body.reason!=='string'||!body.reason.trim()||body.reason.trim().length>240)throw new RuleError('invalid_input');
+    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='customer'").get(Number(body.userId));
+    if(!target)throw new RuleError('not_found');
+    await db.transaction(async()=>{
+      await loyalty.addEntry(db,{userId:target.id,points:body.points,type:'manual',description:body.reason.trim(),key:`manual:${crypto.randomUUID()}`});
+      await loyalty.notify(db,target.id,'adjustment','Wallet adjusted','An administrator updated your points balance.');
+      await audit(req.user.id,'loyalty_adjustment',{userId:target.id,points:body.points,reason:body.reason.trim()});
+    })();
+    res.json({ok:true});
+  }));
+  app.post('/api/admin/loyalty/rules', requireAdmin, handle(async (req, res) => {
+    const b=req.body||{},events=['purchase','registration','first_purchase','referral_registration','referral_purchase'];
+    const productId=b.productId==null||b.productId===''?null:Number(b.productId);
+    if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>100||!events.includes(b.eventType)||(productId!=null&&(!Number.isInteger(productId)||productId<1))||!validCategory(b.category||null)||!Number.isInteger(b.points)||b.points<0||b.points>1000000||!Number.isFinite(b.multiplier??1)||(b.multiplier??1)<0||(b.multiplier??1)>1000||!Number.isInteger(b.minOrderKes??0)||(b.minOrderKes??0)<0||!validDate(b.startsAt)||!validDate(b.endsAt))throw new RuleError('invalid_input');
+    const row={name:b.name.trim(),event_type:b.eventType,product_id:productId,category:b.category||null,points:b.points,multiplier:b.multiplier??1,min_order_kes:b.minOrderKes??0,starts_at:b.startsAt||null,ends_at:b.endsAt||null,active:b.active===false?0:1};
+    await db.prepare(`INSERT INTO loyalty_rules(name,event_type,product_id,category,points,multiplier,min_order_kes,starts_at,ends_at,active)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(row.name,row.event_type,row.product_id,row.category,row.points,row.multiplier,row.min_order_kes,row.starts_at,row.ends_at,row.active);
+    await audit(req.user.id,'loyalty_rule_create',row);res.status(201).json({ok:true});
+  }));
+  app.patch('/api/admin/loyalty/rules/:id', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1||typeof req.body?.active!=='boolean')throw new RuleError('invalid_input');
+    await db.prepare('UPDATE loyalty_rules SET active=? WHERE id=?').run(Number(req.body.active),id);await audit(req.user.id,'loyalty_rule_toggle',{id,active:req.body.active});res.json({ok:true});
+  }));
+  app.delete('/api/admin/loyalty/rules/:id', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1)throw new RuleError('invalid_input');await db.prepare('DELETE FROM loyalty_rules WHERE id=?').run(id);await audit(req.user.id,'loyalty_rule_delete',{id});res.json({ok:true});
+  }));
+  app.post('/api/admin/loyalty/campaigns', requireAdmin, handle(async (req, res) => {
+    const b=req.body||{},productId=b.productId==null||b.productId===''?null:Number(b.productId);
+    if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>100||(productId!=null&&(!Number.isInteger(productId)||productId<1))||!validCategory(b.category||null)||!Number.isInteger(b.bonusPoints)||b.bonusPoints<0||b.bonusPoints>1000000||!Number.isFinite(b.multiplier??1)||(b.multiplier??1)<1||(b.multiplier??1)>1000||!validDate(b.startsAt)||!validDate(b.endsAt))throw new RuleError('invalid_input');
+    const row={name:b.name.trim(),product_id:productId,category:b.category||null,bonus_points:b.bonusPoints,multiplier:b.multiplier??1,starts_at:b.startsAt||null,ends_at:b.endsAt||null,active:b.active===false?0:1};
+    await db.prepare('INSERT INTO loyalty_campaigns(name,product_id,category,bonus_points,multiplier,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?,?)').run(row.name,row.product_id,row.category,row.bonus_points,row.multiplier,row.starts_at,row.ends_at,row.active);await audit(req.user.id,'loyalty_campaign_create',row);res.status(201).json({ok:true});
+  }));
+  app.patch('/api/admin/loyalty/campaigns/:id', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1||typeof req.body?.active!=='boolean')throw new RuleError('invalid_input');await db.prepare('UPDATE loyalty_campaigns SET active=? WHERE id=?').run(Number(req.body.active),id);await audit(req.user.id,'loyalty_campaign_toggle',{id,active:req.body.active});res.json({ok:true});
+  }));
+  app.delete('/api/admin/loyalty/campaigns/:id', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1)throw new RuleError('invalid_input');await db.prepare('DELETE FROM loyalty_campaigns WHERE id=?').run(id);await audit(req.user.id,'loyalty_campaign_delete',{id});res.json({ok:true});
+  }));
+  app.post('/api/admin/loyalty/rewards', requireAdmin, handle(async (req, res) => {
+    const b=req.body||{},types=['fixed_discount','percentage_discount','free_product','free_delivery'],productId=b.productId==null||b.productId===''?null:Number(b.productId);
+    const valueOk=b.rewardType==='fixed_discount'?Number.isInteger(b.discountValue)&&b.discountValue>0:b.rewardType==='percentage_discount'?Number.isInteger(b.discountValue)&&b.discountValue>=1&&b.discountValue<=90:b.discountValue===0;
+    if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>100||typeof(b.description||'')!=='string'||(b.description||'').length>500||!types.includes(b.rewardType)||!Number.isInteger(b.pointsCost)||b.pointsCost<1||!valueOk||(b.rewardType==='free_product'?(!Number.isInteger(productId)||productId<1):productId!=null)||!Number.isInteger(b.inventoryLimit??0)||(b.inventoryLimit??0)<0||!Number.isInteger(b.validDays??30)||(b.validDays??30)<1||(b.validDays??30)>3650)throw new RuleError('invalid_input');
+    await db.prepare(`INSERT INTO loyalty_rewards(name,description,reward_type,points_cost,discount_value,product_id,inventory_limit,valid_days)
+      VALUES(?,?,?,?,?,?,?,?)`).run(b.name.trim(),(b.description||'').trim(),b.rewardType,b.pointsCost,b.discountValue,productId,b.inventoryLimit??0,b.validDays??30);
+    await audit(req.user.id,'loyalty_reward_create',{name:b.name.trim(),type:b.rewardType,pointsCost:b.pointsCost});res.status(201).json({ok:true});
+  }));
+  app.patch('/api/admin/loyalty/rewards/:id', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1||typeof req.body?.active!=='boolean')throw new RuleError('invalid_input');await db.prepare('UPDATE loyalty_rewards SET active=? WHERE id=?').run(Number(req.body.active),id);await audit(req.user.id,'loyalty_reward_toggle',{id,active:req.body.active});res.json({ok:true});
+  }));
+  app.patch('/api/admin/customers/:id/loyalty', requireAdmin, handle(async (req, res) => {
+    const id=Number(req.params.id);if(!Number.isInteger(id)||id<1||typeof req.body?.suspended!=='boolean')throw new RuleError('invalid_input');const r=await db.prepare("UPDATE users SET loyalty_suspended=? WHERE id=? AND role='customer'").run(Number(req.body.suspended),id);if(!r.changes)throw new RuleError('not_found');await audit(req.user.id,'loyalty_customer_suspension',{userId:id,suspended:req.body.suspended});res.json({ok:true});
   }));
 
   app.get('/api/admin/settings', requireAdmin, handle(async (req, res) => res.json({ settings: await db0.getSettings(db) })));
@@ -262,7 +439,7 @@ async function createApp({ dbFile } = {}) {
   app.get('/api/admin/orders', requireAdmin, handle(async (req, res) => {
     const orders = await db.prepare(`SELECT o.*, u.name AS customer FROM orders o JOIN users u ON u.id = o.user_id
                                ORDER BY o.id DESC LIMIT 200`).all();
-    const result = await Promise.all(orders.map(async o => ({ id: o.id, customer: o.customer, totalKes: o.total_kes, createdAt: o.created_at, ...shop.orderInfo(o),
+    const result = await Promise.all(orders.map(async o => ({ id: o.id, customer: o.customer, totalKes: o.total_kes, deliveryKes: o.delivery_kes || 0, discountKes: o.discount_kes || 0, createdAt: o.created_at, ...shop.orderInfo(o),
                                           items: await shop.itemsOf(db, o.id, langOf(req)) })));
     res.json({ orders: result });
   }));
@@ -272,10 +449,14 @@ async function createApp({ dbFile } = {}) {
     const productNameColumn = { en: 'name_en', sw: 'name_sw', zh: 'name_zh' }[langOf(req)];
     const users = await db.prepare(`SELECT u.*, r.name AS referrer FROM users u LEFT JOIN users r ON r.id = u.referred_by
                               WHERE u.role = 'customer' ORDER BY u.id DESC LIMIT 500`).all();
+    const balances = await db.prepare("SELECT user_id,SUM(points_delta) AS balance FROM loyalty_ledger WHERE status='posted' GROUP BY user_id").all();
+    const balanceByUser = new Map(balances.map(row => [row.user_id, Math.max(0, row.balance)]));
     const customers = await Promise.all(users.map(async u => ({
       id: u.id, name: u.name, email: u.email, code: u.referral_code, referrer: u.referrer,
       referredCount: (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE referred_by = ?').get(u.id)).n,
       rewardsClaimed: u.rewards_claimed, required: s.required,
+      loyaltyPoints: balanceByUser.get(u.id) || 0,
+      loyaltySuspended: !!u.loyalty_suspended,
       progress: await db.prepare(`SELECT p.${productNameColumn} AS name, pr.count FROM progress pr JOIN products p ON p.id = pr.product_id
                             WHERE pr.user_id = ? AND pr.count > 0`).all(u.id),
     })));
@@ -288,6 +469,19 @@ async function createApp({ dbFile } = {}) {
     const order=await db.prepare('SELECT total_kes FROM orders WHERE id=?').get(id);
     if(ref.trim().toUpperCase().startsWith('DEMO-')||!order||req.body.amount!==order.total_kes)throw new RuleError('invalid_input');
     await db.transaction(async()=>{await shop.confirmPayment(db,id,ref.trim().toUpperCase(),req.user.id);await audit(req.user.id,'payment_confirmed',{id,reference:ref,amount:req.body.amount});})();res.json({ok:true});
+  }));
+  app.post('/api/admin/orders/:id/refund',requireAdmin,handle(async(req,res)=>{
+    const id=Number(req.params.id),reason=req.body?.reason;
+    if(!Number.isInteger(id)||id<1||typeof reason!=='string'||!reason.trim()||reason.trim().length>240)throw new RuleError('invalid_input');
+    await db.transaction(async()=>{
+      const order=await db.prepare('SELECT * FROM orders WHERE id=? FOR UPDATE').get(id);
+      if(!order)throw new RuleError('not_found');
+      if(order.payment_status!=='paid'||['cancelled','refunded'].includes(order.status))throw new RuleError('invalid_transition');
+      await db.prepare("UPDATE orders SET payment_status='refunded',status='refunded' WHERE id=?").run(id);
+      await loyalty.refundOrder(db,id);
+      await audit(req.user.id,'order_refund_recorded',{orderId:id,reason:reason.trim(),note:'External payment refund must be completed separately.'});
+    })();
+    res.json({ok:true,note:'external_refund_required'});
   }));
   app.patch('/api/admin/orders/:id',requireAdmin,handle(async(req,res)=>{
     await db.transaction(async()=>{await shop.updateOrder(db,+req.params.id,req.body?.status);await audit(req.user.id,'order_status',{id:+req.params.id,status:req.body?.status});})();res.json({ok:true});
@@ -350,6 +544,7 @@ async function createApp({ dbFile } = {}) {
     if(count<=1)throw new RuleError('variant_last');
     if(await db.prepare(`SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
       WHERE i.variant_id=? AND o.payment_status='pending' AND o.status='awaiting_payment' LIMIT 1`).get(variantId))throw new RuleError('variant_pending_order');
+    if(await db.prepare("SELECT 1 FROM loyalty_vouchers WHERE variant_id=? AND status='issued' AND expires_at>CURRENT_TIMESTAMP LIMIT 1").get(variantId))throw new RuleError('variant_reward_voucher');
     await db.transaction(async()=>{
       await db.prepare('UPDATE order_items SET variant_id=NULL WHERE variant_id=?').run(variantId);
       await db.prepare('DELETE FROM variants WHERE id=? AND product_id=?').run(variantId,productId);

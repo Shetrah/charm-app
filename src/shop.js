@@ -1,4 +1,5 @@
 const { creditPaidItems, RuleError } = require('./referral');
+const loyalty = require('./loyalty-test');
 
 const LANGS = ['en', 'sw', 'zh'];
 const pick = (lang, base, row) => row[`${base}_${LANGS.includes(lang) ? lang : 'en'}`];
@@ -56,6 +57,13 @@ function placeOrder(db, user, lines, options = {}) {
       const existing=await db.prepare('SELECT id FROM orders WHERE user_id=? AND request_key=?').get(user.id,options.requestKey);
       if(existing) return existing.id;
     }
+    const cfg = await loyalty.configOf(db);
+    let voucher = null;
+    if (options.voucherId) {
+      voucher = await db.prepare(`SELECT * FROM loyalty_vouchers
+        WHERE id=? AND user_id=? AND status='issued'`).get(options.voucherId,user.id);
+      if (!voucher || Date.parse(voucher.expires_at) <= Date.now()) throw new RuleError('voucher_invalid');
+    }
     if(options.ref) await applyReferral(db,user.id,options.ref);
     user=await db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
     const items = [];
@@ -69,10 +77,35 @@ function placeOrder(db, user, lines, options = {}) {
       const pct = await bestPromo(db, v.pid);
       items.push({ productId: v.pid, variantId: v.id, qty: l.qty, unitPrice: effectivePrice(v.price_kes, pct), isFree: false });
     }
-    const total = items.reduce((a, i) => a + i.unitPrice * i.qty, 0);
-    if(total<=0) throw new RuleError('invalid_input');
-    const orderId = await insertOrder(db, user.id, items, total, {paymentStatus:'pending',status:'awaiting_payment',delivery:options.delivery,requestKey:options.requestKey,paymentRef:options.paymentRef});
-    if(options.demo) await confirmPayment(db,orderId,`DEMO-${orderId}`,null);
+    const subtotal = items.reduce((a, i) => a + i.unitPrice * i.qty, 0);
+    let discount = 0;
+    const deliveryFee = cfg?.delivery_fee_kes || 0;
+    if (voucher) {
+      if (voucher.reward_type === 'fixed_discount') discount = Math.min(subtotal + deliveryFee, voucher.discount_value);
+      else if (voucher.reward_type === 'percentage_discount') discount = Math.min(subtotal, Math.round(subtotal * voucher.discount_value / 100));
+      else if (voucher.reward_type === 'free_delivery') discount = deliveryFee;
+      else if (voucher.reward_type === 'free_product') {
+        const freeVariant = await db.prepare(`SELECT v.* FROM variants v JOIN products p ON p.id=v.product_id
+          WHERE v.id=? AND v.product_id=? AND p.active=1`).get(voucher.variant_id,voucher.product_id);
+        if (!freeVariant) throw new RuleError('invalid_variant');
+        const update = await db.prepare('UPDATE variants SET stock=stock-1 WHERE id=? AND stock>0').run(freeVariant.id);
+        if (update.changes !== 1) throw new RuleError('out_of_stock');
+        items.push({ productId: voucher.product_id, variantId: freeVariant.id, qty: 1, unitPrice: 0, isFree: true });
+      } else throw new RuleError('voucher_invalid');
+    }
+    const total = Math.max(0, subtotal + deliveryFee - discount);
+    const paymentStatus = total === 0 ? 'free' : 'pending';
+    const orderId = await insertOrder(db, user.id, items, total, {
+      paymentStatus, status: total === 0 ? 'confirmed' : 'awaiting_payment',
+      delivery:options.delivery,requestKey:options.requestKey,paymentRef:options.paymentRef,
+    });
+    await db.prepare('UPDATE orders SET delivery_kes=?,discount_kes=? WHERE id=?').run(deliveryFee,discount,orderId);
+    if (voucher) {
+      const consumed = await db.prepare(`UPDATE loyalty_vouchers SET status='redeemed',order_id=?
+        WHERE id=? AND user_id=? AND status='issued'`).run(orderId,voucher.id,user.id);
+      if (consumed.changes !== 1) throw new RuleError('voucher_invalid');
+    }
+    if(options.demo && total > 0) await confirmPayment(db,orderId,`DEMO-${orderId}`,null);
     return orderId;
   });
   return tx();
@@ -96,7 +129,7 @@ async function insertOrder(db, userId, items, total, options={}) {
 async function ordersFor(db, userId, lang) {
   const orders = await db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC').all(userId);
   const result = [];
-  for (const o of orders) result.push({ id: o.id, totalKes: o.total_kes, createdAt: o.created_at, ...orderInfo(o), items: await itemsOf(db, o.id, lang) });
+  for (const o of orders) result.push({ id: o.id, totalKes: o.total_kes, deliveryKes: o.delivery_kes || 0, discountKes: o.discount_kes || 0, createdAt: o.created_at, ...orderInfo(o), items: await itemsOf(db, o.id, lang) });
   return result;
 }
 
@@ -141,6 +174,7 @@ async function confirmPayment(db,id,reference,adminId) {
     const buyer=await db.prepare('SELECT * FROM users WHERE id=?').get(o.user_id);
     const items=(await db.prepare('SELECT * FROM order_items WHERE order_id=?').all(id)).map(i=>({productId:i.product_id,qty:i.qty,unitPrice:i.unit_price_kes,isFree:!!i.is_free}));
     await creditPaidItems(db,buyer,items,id);
+    await loyalty.awardOrder(db,id);
     return id;
   })();
 }
@@ -151,11 +185,16 @@ async function updateOrder(db,id,status) {
     if(o.status===status) return;
     if(status==='cancelled' && o.payment_status==='pending' && o.status==='awaiting_payment') {
       for(const i of await db.prepare('SELECT * FROM order_items WHERE order_id=?').all(id)) await db.prepare('UPDATE variants SET stock=stock+? WHERE id=?').run(i.qty,i.variant_id);
+      await db.prepare(`UPDATE loyalty_vouchers SET status=CASE WHEN expires_at>CURRENT_TIMESTAMP THEN 'issued' ELSE 'expired' END,order_id=NULL
+        WHERE order_id=? AND status='redeemed'`).run(id);
       await db.prepare("UPDATE orders SET status='cancelled',payment_status='cancelled' WHERE id=?").run(id); return;
     }
     const next={confirmed:'packed',packed:'dispatched',dispatched:'delivered'};
     if(!['paid','free','legacy'].includes(o.payment_status)||next[o.status]!==status) throw new RuleError('invalid_transition');
     await db.prepare('UPDATE orders SET status=? WHERE id=?').run(status,id);
+    if (status === 'delivered') {
+      await db.prepare("UPDATE loyalty_ledger SET status='posted' WHERE order_id=? AND status='pending' AND points_delta>0").run(id);
+    }
   })();
 }
 module.exports = { orderInfo,applyReferral,confirmPayment,updateOrder, listProducts, placeOrder, insertOrder, ordersFor, itemsOf, LANGS, pick };

@@ -13,6 +13,9 @@ const RULE_ERRORS = new Set([
   'email_taken', 'invalid_image', 'not_enough_purchases', 'out_of_stock',
   'referral_locked', 'reward_limit', 'rewards_paused', 'not_found',
   'variant_last', 'variant_pending_order',
+  'insufficient_points', 'loyalty_paused', 'redemption_limit', 'reward_sold_out',
+  'voucher_invalid', 'refund_not_allowed',
+  'variant_reward_voucher',
 ]);
 
 class RuleError extends Error {
@@ -112,6 +115,8 @@ async function createApp() {
     referredBy: user.referred_by,
   });
   const checkDb = result => db0.throwIfError(result);
+  const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  const validCategory = value => value == null || ['personal', 'household', 'automotive', 'other'].includes(value);
 
   app.post('/api/auth/register', handle(async (req, res) => {
     const { name, email, password, phone, lang, ref } = req.body || {};
@@ -172,11 +177,13 @@ async function createApp() {
   }));
 
   app.get('/api/products', handle(async (req, res) => {
-    const [products, settings] = await Promise.all([
+    const [products, settings, loyaltyConfig] = await Promise.all([
       shop.listProducts(db, langOf(req)),
       db0.getSettings(db),
+      db.from('loyalty_configuration').select('delivery_fee_kes').eq('singleton', true).single(),
     ]);
-    res.json({ products, settings, demo });
+    const deliveryConfig = checkDb(loyaltyConfig);
+    res.json({ products, settings: { ...settings, deliveryFeeKes: deliveryConfig.delivery_fee_kes }, demo });
   }));
 
   app.post('/api/orders', requireUser, handle(async (req, res) => {
@@ -187,7 +194,8 @@ async function createApp() {
       : [];
     if (typeof body.delivery !== 'string' || !body.delivery.trim() || body.delivery.length > 500 ||
         typeof body.requestKey !== 'string' || !body.requestKey || body.requestKey.length > 100 ||
-        (body.paymentRef && (typeof body.paymentRef !== 'string' || body.paymentRef.length > 100))) {
+        (body.paymentRef && (typeof body.paymentRef !== 'string' || body.paymentRef.length > 100)) ||
+        (body.voucherId != null && (!Number.isInteger(Number(body.voucherId)) || Number(body.voucherId) < 1))) {
       throw new RuleError('invalid_input');
     }
     const orderId = await shop.placeOrder(db, req.user, lines, {
@@ -196,6 +204,7 @@ async function createApp() {
       requestKey: body.requestKey,
       ref: body.ref,
       paymentRef: body.paymentRef?.trim().toUpperCase(),
+      voucherId: body.voucherId == null ? null : Number(body.voucherId),
     });
     const order = checkDb(await db.from('orders').select('payment_status').eq('id', orderId).single());
     res.status(201).json({ orderId, paymentStatus: order.payment_status });
@@ -288,6 +297,45 @@ async function createApp() {
     res.status(201).json({ orderId });
   }));
 
+  app.get('/api/loyalty', requireUser, handle(async (req, res) => {
+    if (req.user.role !== 'customer') throw new RuleError('forbidden');
+    const [wallet, rewards, config] = await Promise.all([
+      db.rpc('loyalty_wallet', { p_user_id: req.user.id }),
+      db.from('loyalty_rewards').select('*').eq('active', true).order('points_cost'),
+      db.from('loyalty_configuration').select('enabled,delivery_fee_kes').eq('singleton', true).single(),
+    ]);
+    res.json({
+      wallet: checkDb(wallet),
+      rewards: checkDb(rewards),
+      enabled: checkDb(config).enabled,
+    });
+  }));
+
+  app.post('/api/loyalty/redeem', requireUser, handle(async (req, res) => {
+    const body = req.body || {};
+    if (req.user.role !== 'customer' || !Number.isInteger(Number(body.rewardId)) ||
+        Number(body.rewardId) < 1 || typeof body.requestKey !== 'string' ||
+        !body.requestKey || body.requestKey.length > 100 ||
+        (body.variantId != null && (!Number.isInteger(Number(body.variantId)) || Number(body.variantId) < 1))) {
+      throw new RuleError('invalid_input');
+    }
+    const voucher = checkDb(await db.rpc('loyalty_redeem', {
+      p_user_id: req.user.id,
+      p_reward_id: Number(body.rewardId),
+      p_variant_id: body.variantId == null ? null : Number(body.variantId),
+      p_request_key: body.requestKey,
+    }));
+    res.status(201).json({ voucher });
+  }));
+
+  app.patch('/api/loyalty/notifications/:id', requireUser, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_notifications').update({ read_at: new Date().toISOString() })
+      .eq('id', id).eq('user_id', req.user.id));
+    res.json({ ok: true });
+  }));
+
   app.get('/api/admin/summary', requireAdmin, handle(async (req, res) => {
     const [summaryResult, ordersResult] = await Promise.all([
       db.rpc('admin_summary'),
@@ -321,6 +369,215 @@ async function createApp() {
   app.put('/api/admin/settings', requireAdmin, handle(async (req, res) => {
     checkDb(await db.rpc('save_reward_settings', { p_admin_id: req.user.id, p_settings: req.body || {} }));
     res.json({ settings: await db0.getSettings(db) });
+  }));
+
+  app.get('/api/admin/loyalty', requireAdmin, handle(async (req, res) => {
+    const [config, rules, campaigns, rewards, analytics] = await Promise.all([
+      db.from('loyalty_configuration').select('*').eq('singleton', true).single(),
+      db.from('loyalty_rules').select('*').order('id', { ascending: false }),
+      db.from('loyalty_campaigns').select('*').order('id', { ascending: false }),
+      db.from('loyalty_rewards').select('*').order('id', { ascending: false }),
+      db.rpc('admin_loyalty_analytics', { p_admin_id: req.user.id }),
+    ]);
+    res.json({
+      config: checkDb(config),
+      rules: checkDb(rules),
+      campaigns: checkDb(campaigns),
+      rewards: checkDb(rewards),
+      analytics: checkDb(analytics),
+    });
+  }));
+
+  app.put('/api/admin/loyalty/config', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const integerFields = {
+      earnSpendKes: [1, 1000000],
+      earnPoints: [0, 1000000],
+      purchaseBonusPoints: [0, 1000000],
+      registrationPoints: [0, 1000000],
+      firstPurchasePoints: [0, 1000000],
+      referrerPoints: [0, 1000000],
+      referredPoints: [0, 1000000],
+      referralMinOrderKes: [0, 100000000],
+      referralMaxPerCustomer: [0, 1000000],
+      referralValidDays: [0, 3650],
+      pointsExpireDays: [0, 3650],
+      maxRedemptionsPerUser: [0, 1000000],
+      deliveryFeeKes: [0, 100000000],
+    };
+    for (const [field, [min, max]] of Object.entries(integerFields)) {
+      if (body[field] !== undefined && (!Number.isInteger(body[field]) || body[field] < min || body[field] > max)) {
+        throw new RuleError('invalid_input');
+      }
+    }
+    if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new RuleError('invalid_input');
+    if (body.referralQualification !== undefined && !['registration', 'first_purchase'].includes(body.referralQualification)) throw new RuleError('invalid_input');
+    if (body.purchaseQualification !== undefined && !['payment', 'delivery'].includes(body.purchaseQualification)) throw new RuleError('invalid_input');
+    checkDb(await db.rpc('admin_save_loyalty_configuration', {
+      p_admin_id: req.user.id,
+      p_config: body,
+    }));
+    res.json({ ok: true });
+  }));
+
+  app.get('/api/admin/loyalty/export', requireAdmin, handle(async (_req, res) => {
+    const entries = checkDb(await db.from('loyalty_ledger')
+      .select('id,user_id,points_delta,entry_type,status,description,order_id,created_at')
+      .order('id', { ascending: false }).limit(10000));
+    const userIds = [...new Set(entries.map(entry => entry.user_id))];
+    const users = userIds.length
+      ? checkDb(await db.from('users').select('id,name,email').in('id', userIds))
+      : [];
+    const userById = new Map(users.map(user => [user.id, user]));
+    const escapeCsv = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const rows = [
+      ['id', 'user_id', 'customer_name', 'customer_email', 'points', 'type', 'status', 'description', 'order_id', 'created_at'],
+      ...entries.map(entry => {
+        const user = userById.get(entry.user_id) || {};
+        return [entry.id, entry.user_id, user.name, user.email, entry.points_delta, entry.entry_type,
+          entry.status, entry.description, entry.order_id, entry.created_at];
+      }),
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="charm-loyalty-ledger.csv"');
+    res.end(rows.map(row => row.map(escapeCsv).join(',')).join('\r\n'));
+  }));
+
+  app.post('/api/admin/loyalty/adjustments', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    if (!Number.isInteger(Number(body.userId)) || Number(body.userId) < 1 ||
+        !Number.isInteger(body.points) || body.points === 0 || Math.abs(body.points) > 1000000 ||
+        typeof body.reason !== 'string' || !body.reason.trim() || body.reason.trim().length > 240) {
+      throw new RuleError('invalid_input');
+    }
+    checkDb(await db.rpc('admin_adjust_loyalty_points', {
+      p_admin_id: req.user.id,
+      p_user_id: Number(body.userId),
+      p_points: body.points,
+      p_reason: body.reason.trim(),
+    }));
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/admin/loyalty/rules', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const eventTypes = ['purchase', 'registration', 'first_purchase', 'referral_registration', 'referral_purchase'];
+    const productId = body.productId == null || body.productId === '' ? null : Number(body.productId);
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100 ||
+        !eventTypes.includes(body.eventType) || (productId != null && (!Number.isInteger(productId) || productId < 1)) ||
+        !validCategory(body.category || null) || !Number.isInteger(body.points) || body.points < 0 || body.points > 1000000 ||
+        !Number.isFinite(body.multiplier ?? 1) || (body.multiplier ?? 1) < 0 || (body.multiplier ?? 1) > 1000 ||
+        !Number.isInteger(body.minOrderKes ?? 0) || (body.minOrderKes ?? 0) < 0 ||
+        !validDate(body.startsAt) || !validDate(body.endsAt) ||
+        (body.active !== undefined && typeof body.active !== 'boolean')) throw new RuleError('invalid_input');
+    const row = {
+      name: body.name.trim(), event_type: body.eventType, product_id: productId,
+      category: body.category || null, points: body.points, multiplier: body.multiplier ?? 1,
+      min_order_kes: body.minOrderKes ?? 0, starts_at: body.startsAt || null,
+      ends_at: body.endsAt || null, active: body.active ?? true,
+    };
+    checkDb(await db.from('loyalty_rules').insert(row));
+    await audit(req.user.id, 'loyalty_rule_create', row);
+    res.status(201).json({ ok: true });
+  }));
+
+  app.patch('/api/admin/loyalty/rules/:id', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || typeof req.body?.active !== 'boolean') throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_rules').update({ active: req.body.active }).eq('id', id));
+    await audit(req.user.id, 'loyalty_rule_toggle', { id, active: req.body.active });
+    res.json({ ok: true });
+  }));
+
+  app.delete('/api/admin/loyalty/rules/:id', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_rules').delete().eq('id', id));
+    await audit(req.user.id, 'loyalty_rule_delete', { id });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/admin/loyalty/campaigns', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const productId = body.productId == null || body.productId === '' ? null : Number(body.productId);
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100 ||
+        (productId != null && (!Number.isInteger(productId) || productId < 1)) ||
+        !validCategory(body.category || null) || !Number.isInteger(body.bonusPoints) ||
+        body.bonusPoints < 0 || body.bonusPoints > 1000000 ||
+        !Number.isFinite(body.multiplier ?? 1) || (body.multiplier ?? 1) < 1 || (body.multiplier ?? 1) > 1000 ||
+        !validDate(body.startsAt) || !validDate(body.endsAt)) throw new RuleError('invalid_input');
+    const row = {
+      name: body.name.trim(), product_id: productId, category: body.category || null,
+      bonus_points: body.bonusPoints, multiplier: body.multiplier ?? 1,
+      starts_at: body.startsAt || null, ends_at: body.endsAt || null, active: body.active ?? true,
+    };
+    checkDb(await db.from('loyalty_campaigns').insert(row));
+    await audit(req.user.id, 'loyalty_campaign_create', row);
+    res.status(201).json({ ok: true });
+  }));
+
+  app.patch('/api/admin/loyalty/campaigns/:id', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || typeof req.body?.active !== 'boolean') throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_campaigns').update({ active: req.body.active }).eq('id', id));
+    await audit(req.user.id, 'loyalty_campaign_toggle', { id, active: req.body.active });
+    res.json({ ok: true });
+  }));
+
+  app.delete('/api/admin/loyalty/campaigns/:id', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_campaigns').delete().eq('id', id));
+    await audit(req.user.id, 'loyalty_campaign_delete', { id });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/admin/loyalty/rewards', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const types = ['fixed_discount', 'percentage_discount', 'free_product', 'free_delivery'];
+    const productId = body.productId == null || body.productId === '' ? null : Number(body.productId);
+    const validValue = body.rewardType === 'fixed_discount'
+      ? Number.isInteger(body.discountValue) && body.discountValue > 0 && body.discountValue <= 100000000
+      : body.rewardType === 'percentage_discount'
+        ? Number.isInteger(body.discountValue) && body.discountValue >= 1 && body.discountValue <= 90
+        : body.discountValue === 0;
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100 ||
+        typeof (body.description || '') !== 'string' || (body.description || '').length > 500 ||
+        !types.includes(body.rewardType) || !Number.isInteger(body.pointsCost) ||
+        body.pointsCost < 1 || body.pointsCost > 100000000 || !validValue ||
+        (body.rewardType === 'free_product' ? !Number.isInteger(productId) || productId < 1 : productId != null) ||
+        !Number.isInteger(body.inventoryLimit ?? 0) || (body.inventoryLimit ?? 0) < 0 ||
+        !Number.isInteger(body.validDays ?? 30) || (body.validDays ?? 30) < 1 || (body.validDays ?? 30) > 3650) {
+      throw new RuleError('invalid_input');
+    }
+    checkDb(await db.from('loyalty_rewards').insert({
+      name: body.name.trim(), description: (body.description || '').trim(),
+      reward_type: body.rewardType, points_cost: body.pointsCost,
+      discount_value: body.discountValue, product_id: productId,
+      inventory_limit: body.inventoryLimit ?? 0, valid_days: body.validDays ?? 30,
+      active: true,
+    }));
+    await audit(req.user.id, 'loyalty_reward_create', {
+      name: body.name.trim(), type: body.rewardType, pointsCost: body.pointsCost,
+    });
+    res.status(201).json({ ok: true });
+  }));
+
+  app.patch('/api/admin/loyalty/rewards/:id', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || typeof req.body?.active !== 'boolean') throw new RuleError('invalid_input');
+    checkDb(await db.from('loyalty_rewards').update({ active: req.body.active }).eq('id', id));
+    await audit(req.user.id, 'loyalty_reward_toggle', { id, active: req.body.active });
+    res.json({ ok: true });
+  }));
+
+  app.patch('/api/admin/customers/:id/loyalty', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || typeof req.body?.suspended !== 'boolean') throw new RuleError('invalid_input');
+    checkDb(await db.from('users').update({ loyalty_suspended: req.body.suspended })
+      .eq('id', id).eq('role', 'customer'));
+    await audit(req.user.id, 'loyalty_customer_suspension', { userId: id, suspended: req.body.suspended });
+    res.json({ ok: true });
   }));
 
   app.get('/api/admin/products', requireAdmin, handle(async (req, res) => {
@@ -444,12 +701,14 @@ async function createApp() {
     const users = checkDb(await db.from('users').select('*').eq('role', 'customer').order('id', { ascending: false }).limit(500));
     const userIds = users.map(user => user.id);
     if (!userIds.length) return res.json({ customers: [] });
-    const [allReferrals, progressRows] = await Promise.all([
+    const [allReferrals, progressRows, loyaltyRows] = await Promise.all([
       db.from('users').select('id,referred_by,name').in('referred_by', userIds),
       db.from('progress').select('user_id,product_id,count').in('user_id', userIds).gt('count', 0),
+      db.from('loyalty_ledger').select('user_id,points_delta,status').in('user_id', userIds),
     ]);
     const referrals = checkDb(allReferrals);
     const progress = checkDb(progressRows);
+    const loyaltyEntries = checkDb(loyaltyRows);
     const productIds = [...new Set(progress.map(row => row.product_id))];
     const productNameColumn = { en: 'name_en', sw: 'name_sw', zh: 'name_zh' }[langOf(req)];
     const products = productIds.length
@@ -459,6 +718,10 @@ async function createApp() {
     const referralsByUser = new Map();
     for (const referral of referrals) referralsByUser.set(referral.referred_by, (referralsByUser.get(referral.referred_by) || 0) + 1);
     const progressByUser = new Map();
+    const balanceByUser = new Map();
+    for (const entry of loyaltyEntries) {
+      if (entry.status === 'posted') balanceByUser.set(entry.user_id, (balanceByUser.get(entry.user_id) || 0) + entry.points_delta);
+    }
     for (const row of progress) {
       if (!progressByUser.has(row.user_id)) progressByUser.set(row.user_id, []);
       progressByUser.get(row.user_id).push({ name: productById.get(row.product_id), count: row.count });
@@ -471,6 +734,8 @@ async function createApp() {
       referredCount: referralsByUser.get(user.id) || 0,
       referrer: users.find(other => other.id === user.referred_by)?.name || null,
       rewardsClaimed: user.rewards_claimed,
+      loyaltyPoints: Math.max(0, balanceByUser.get(user.id) || 0),
+      loyaltySuspended: !!user.loyalty_suspended,
       required: settings.required,
       progress: progressByUser.get(user.id) || [],
     })) });
@@ -486,6 +751,19 @@ async function createApp() {
     }
     await shop.confirmPayment(db, id, reference.trim().toUpperCase(), req.user.id);
     res.json({ ok: true });
+  }));
+
+  app.post('/api/admin/orders/:id/refund', requireAdmin, handle(async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = req.body?.reason;
+    if (!Number.isInteger(id) || id < 1 || typeof reason !== 'string' ||
+        !reason.trim() || reason.trim().length > 240) throw new RuleError('invalid_input');
+    checkDb(await db.rpc('admin_refund_order', {
+      p_admin_id: req.user.id,
+      p_order_id: id,
+      p_reason: reason.trim(),
+    }));
+    res.json({ ok: true, note: 'external_refund_required' });
   }));
 
   app.patch('/api/admin/orders/:id', requireAdmin, handle(async (req, res) => {
