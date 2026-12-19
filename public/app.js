@@ -679,7 +679,10 @@ function adminFrame(tab, body) {
   const cur = normalizedAdminTab(tab);
   const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
   return `<div class="admin-layout">
-    <aside class="admin-sidebar">
+    <div class="admin-mobile-toolbar"><button type="button" class="admin-menu-toggle" aria-controls="admin-navigation" aria-expanded="false" data-admin-menu><svg class="icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>${t('admin.management')}</span></button><span>${labels[cur]}</span></div>
+    <button class="admin-menu-backdrop" type="button" data-admin-close tabindex="-1" aria-label="${t('admin.closeMenu')}"></button>
+    <aside class="admin-sidebar" id="admin-navigation">
+      <button type="button" class="admin-menu-close" data-admin-close aria-label="${t('admin.closeMenu')}">×</button>
       <div class="admin-sidebar-brand"><span class="admin-sidebar-mark">${icon('settings',21)}</span><div><b>${t('admin.title')}</b><small>${t('admin.systemWorkspace')}</small></div></div>
       <p class="admin-nav-label">${t('admin.management')}</p>
       <nav class="admin-sidebar-nav" aria-label="${t('admin.management')}">
@@ -1365,6 +1368,33 @@ function busyButton(button) {
   button.setAttribute('aria-busy', 'true');
   return restore;
 }
+
+function closeAdminMenu(restoreFocus = false) {
+  const toggle = document.querySelector('[data-admin-menu]');
+  document.body.classList.remove('admin-menu-open');
+  toggle?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) toggle?.focus();
+}
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-admin-menu]')) {
+    const open = !document.body.classList.contains('admin-menu-open');
+    document.body.classList.toggle('admin-menu-open', open);
+    event.target.closest('[data-admin-menu]').setAttribute('aria-expanded', String(open));
+    if (open) document.querySelector('[data-admin-close].admin-menu-close')?.focus();
+  } else if (event.target.closest('[data-admin-close], .admin-sidebar a')) closeAdminMenu(true);
+});
+document.addEventListener('keydown', event => {
+  if (!document.body.classList.contains('admin-menu-open')) return;
+  if (event.key === 'Escape') closeAdminMenu(true);
+  if (event.key === 'Tab') {
+    const items = [...document.querySelectorAll('.admin-sidebar button, .admin-sidebar a')].filter(el => !el.disabled);
+    const first = items[0], last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+});
+window.addEventListener('hashchange', () => closeAdminMenu());
+matchMedia('(max-width: 760px)').addEventListener('change', () => closeAdminMenu());
 
 // Delegated events: works for elements rendered later.
 document.addEventListener('click', e => {

@@ -500,5 +500,6 @@
   "loyalty.refundReason": "请输入记录此退款的原因：",
   "loyalty.refundConfirm": "请确认外部付款退款已完成。此操作会记录退款并冲回积分；不会转出款项。",
   "loyalty.refundRecorded": "退款已记录。请另行通过支付服务商完成或核实退款。",
-  "common.processing": "处理中…"
+  "common.processing": "处理中…",
+  "admin.closeMenu": "关闭导航"
 }
