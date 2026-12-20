@@ -79,7 +79,7 @@ function placeOrder(db, user, lines, options = {}) {
     }
     const subtotal = items.reduce((a, i) => a + i.unitPrice * i.qty, 0);
     let discount = 0;
-    const deliveryFee = cfg?.delivery_fee_kes || 0;
+    const deliveryFee = options.fulfillmentType === 'pickup' ? 0 : (cfg?.delivery_fee_kes || 0);
     if (voucher) {
       if (voucher.reward_type === 'fixed_discount') discount = Math.min(subtotal + deliveryFee, voucher.discount_value);
       else if (voucher.reward_type === 'percentage_discount') discount = Math.min(subtotal, Math.round(subtotal * voucher.discount_value / 100));
@@ -98,6 +98,11 @@ function placeOrder(db, user, lines, options = {}) {
     const orderId = await insertOrder(db, user.id, items, total, {
       paymentStatus, status: total === 0 ? 'confirmed' : 'awaiting_payment',
       delivery:options.delivery,requestKey:options.requestKey,paymentRef:options.paymentRef,
+      fulfillmentType: options.fulfillmentType, pickupLocationId: options.pickupLocationId,
+      pickupLocationName: options.pickupLocationName, pickupLocationAddress: options.pickupLocationAddress,
+      deliveryPhone: options.deliveryPhone,
+      deliveryTown: options.deliveryTown, deliveryAddress: options.deliveryAddress,
+      deliveryInstructions: options.deliveryInstructions,
     });
     await db.prepare('UPDATE orders SET delivery_kes=?,discount_kes=? WHERE id=?').run(deliveryFee,discount,orderId);
     if (voucher) {
@@ -113,7 +118,13 @@ function placeOrder(db, user, lines, options = {}) {
 
 // Writes an order and its lines. Shared by paid checkout and free reward orders.
 async function insertOrder(db, userId, items, total, options={}) {
-  const id = (await db.prepare('INSERT INTO orders (user_id,total_kes,payment_status,status,delivery,request_key,payment_ref) VALUES (?,?,?,?,?,?,?) RETURNING id').get(userId,total,options.paymentStatus||'free',options.status||'confirmed',options.delivery||'',options.requestKey||null,options.paymentRef||null)).id;
+  const id = (await db.prepare(`INSERT INTO orders
+    (user_id,total_kes,payment_status,status,delivery,request_key,payment_ref,fulfillment_type,pickup_location_id,pickup_location_name,pickup_location_address,delivery_phone,delivery_town,delivery_address,delivery_instructions)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).get(
+      userId,total,options.paymentStatus||'free',options.status||'confirmed',options.delivery||'',options.requestKey||null,options.paymentRef||null,
+      options.fulfillmentType || 'delivery', options.pickupLocationId || null, options.pickupLocationName || '',
+      options.pickupLocationAddress || '',
+      options.deliveryPhone || '', options.deliveryTown || '', options.deliveryAddress || '', options.deliveryInstructions || '')).id;
   const ins = db.prepare(`INSERT INTO order_items
     (order_id, product_id, variant_id, variant_label_en, variant_label_sw, variant_label_zh, qty, unit_price_kes, is_free)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -144,7 +155,11 @@ async function itemsOf(db, orderId, lang) {
   }));
 }
 
-function orderInfo(o) {return {paymentStatus:o.payment_status,status:o.status,delivery:o.delivery,paymentRef:o.payment_ref};}
+function orderInfo(o) {return {paymentStatus:o.payment_status,status:o.status,delivery:o.delivery,paymentRef:o.payment_ref,
+  fulfillmentType:o.fulfillment_type || 'delivery', pickupLocationId:o.pickup_location_id || null,
+  pickupLocationName:o.pickup_location_name || '', pickupLocationAddress:o.pickup_location_address || '', deliveryPhone:o.delivery_phone || '',
+  deliveryTown:o.delivery_town || '', deliveryAddress:o.delivery_address || '',
+  deliveryInstructions:o.delivery_instructions || ''};}
 async function applyReferral(db,userId,code) {
   const u=await db.prepare('SELECT * FROM users WHERE id=?').get(userId);
   const r=await db.prepare("SELECT id FROM users WHERE referral_code=? AND role='customer'").get(String(code).trim().toUpperCase());

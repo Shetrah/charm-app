@@ -110,6 +110,14 @@ async function open(file) {
     await add('orders','confirmed_at','TEXT');
     await add('orders','delivery_kes','INTEGER NOT NULL DEFAULT 0');
     await add('orders','discount_kes','INTEGER NOT NULL DEFAULT 0');
+    await add('orders','fulfillment_type',"TEXT NOT NULL DEFAULT 'delivery'");
+    await add('orders','pickup_location_id','INTEGER');
+    await add('orders','pickup_location_name',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','pickup_location_address',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','delivery_phone',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','delivery_town',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','delivery_address',"TEXT NOT NULL DEFAULT ''");
+    await add('orders','delivery_instructions',"TEXT NOT NULL DEFAULT ''");
     await add('users','loyalty_suspended','INTEGER NOT NULL DEFAULT 0');
     await add('products','image_url',"TEXT NOT NULL DEFAULT ''");
     await add('variants','image_url',"TEXT NOT NULL DEFAULT ''");

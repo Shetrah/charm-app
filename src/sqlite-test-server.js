@@ -126,13 +126,21 @@ async function createApp({ dbFile } = {}) {
     });
   }));
 
+  // The SQLite test server has no business-location fixture; production exposes Supabase locations.
+  app.get('/api/pickup-locations', handle(async (_req, res) => { res.json({ locations: [] }); }));
+
   app.post('/api/orders', requireUser, handle(async (req, res) => {
     if(req.user.role!=='customer') throw new RuleError('forbidden');
     const b=req.body||{}, lines=Array.isArray(b.lines)?b.lines.map(l=>({variantId:Number(l?.variantId),qty:Number(l?.qty)})):[];
+    const legacyFulfillment = b.fulfillmentType === undefined;
+    const fulfillmentType = b.fulfillmentType === 'pickup' ? 'pickup' : b.fulfillmentType === 'delivery' || legacyFulfillment ? 'delivery' : '';
+    const details = b.deliveryDetails && typeof b.deliveryDetails === 'object' ? b.deliveryDetails : {};
     if(typeof b.delivery!=='string'||!b.delivery.trim()||b.delivery.length>500||typeof b.requestKey!=='string'||!b.requestKey||b.requestKey.length>100) throw new RuleError('invalid_input');
+    if(!fulfillmentType || (!legacyFulfillment && fulfillmentType === 'delivery' && (![details.phone,details.town,details.address].every(v => typeof v === 'string' && v.trim()) || details.phone.length > 40 || details.town.length > 120 || details.address.length > 500 || (details.instructions !== undefined && (typeof details.instructions !== 'string' || details.instructions.length > 300))))) throw new RuleError('invalid_input');
     if(b.paymentRef && (typeof b.paymentRef!=='string'||b.paymentRef.length>100)) throw new RuleError('invalid_input');
     if(b.voucherId!=null&&(!Number.isInteger(Number(b.voucherId))||Number(b.voucherId)<1))throw new RuleError('invalid_input');
-    const orderId=await shop.placeOrder(db,req.user,lines,{demo,delivery:b.delivery.trim(),requestKey:b.requestKey,ref:b.ref,paymentRef:b.paymentRef?.trim().toUpperCase(),voucherId:b.voucherId==null?null:Number(b.voucherId)});
+    const summary = legacyFulfillment ? b.delivery.trim() : fulfillmentType === 'pickup' ? `Pickup · ${String(b.pickupLocationId || '')}` : `Delivery · ${details.phone.trim()} · ${details.town.trim()} · ${details.address.trim()}${details.instructions?.trim() ? ` · ${details.instructions.trim()}` : ''}`;
+    const orderId=await shop.placeOrder(db,req.user,lines,{demo,delivery:summary,requestKey:b.requestKey,ref:b.ref,paymentRef:b.paymentRef?.trim().toUpperCase(),voucherId:b.voucherId==null?null:Number(b.voucherId),fulfillmentType,deliveryPhone:legacyFulfillment?'':details.phone?.trim(),deliveryTown:legacyFulfillment?'':details.town?.trim(),deliveryAddress:legacyFulfillment?'':details.address?.trim(),deliveryInstructions:legacyFulfillment?'':details.instructions?.trim()});
     res.status(201).json({orderId,paymentStatus:(await db.prepare('SELECT payment_status FROM orders WHERE id=?').get(orderId)).payment_status});
   }));
 

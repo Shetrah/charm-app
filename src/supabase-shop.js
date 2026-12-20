@@ -75,6 +75,7 @@ async function placeOrder(db, user, lines, options = {}) {
     p_payment_ref: options.paymentRef || null,
     p_demo: !!options.demo,
     p_voucher_id: options.voucherId || null,
+    p_fulfillment_type: options.fulfillmentType || 'delivery',
   });
   return throwIfError(result);
 }
@@ -87,6 +88,14 @@ function orderInfo(order) {
     paymentRef: order.payment_ref,
     deliveryKes: Number(order.delivery_kes || 0),
     discountKes: Number(order.discount_kes || 0),
+    fulfillmentType: order.fulfillment_type || 'delivery',
+    pickupLocationId: order.pickup_location_id || null,
+    pickupLocationName: order.pickup_location_name || '',
+    pickupLocationAddress: order.pickup_location_address || '',
+    deliveryPhone: order.delivery_phone || '',
+    deliveryTown: order.delivery_town || '',
+    deliveryAddress: order.delivery_address || '',
+    deliveryInstructions: order.delivery_instructions || '',
   };
 }
 

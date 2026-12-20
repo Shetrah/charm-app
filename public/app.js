@@ -88,7 +88,7 @@ const when = s => new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`)
 
 // ---------- state ----------
 let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
-const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null,loyaltyData:null,selectedVoucherId:'' };
+const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null,loyaltyData:null,selectedVoucherId:'',pickupLocations:[],pickupLocationsLoaded:false };
 let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('charm_ref') || '';
 if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
 const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
@@ -235,6 +235,11 @@ async function render() {
   if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
   try {
     if (['home', 'shop', 'cart', 'account', 'product', 'merchandiser', 'compare'].includes(route.name)) await loadProducts();
+    if (route.name === 'cart' && !state.pickupLocationsLoaded) {
+      try { state.pickupLocations = (await api('GET', '/api/pickup-locations')).locations || []; }
+      catch { state.pickupLocations = []; }
+      state.pickupLocationsLoaded = true;
+    }
       if (route.name === 'cart' && state.user?.role === 'customer' && !state.loyaltyData) state.loyaltyData = await api('GET', '/api/loyalty');
   } catch (e) {
     if (seq !== renderSeq) return;
@@ -529,11 +534,17 @@ function cartView() {
   const deliveryFee = Number(state.settings?.deliveryFeeKes || 0);
   const vouchers = (state.loyaltyData?.wallet?.vouchers || []).filter(v => v.status === 'issued' && Date.parse(v.expiresAt) > Date.now());
   const selectedVoucher = vouchers.find(v => String(v.id) === String(state.selectedVoucherId));
+  const pickupLocations = Array.isArray(state.pickupLocations) ? state.pickupLocations : [];
+  const pickupDefault = pickupLocations.length > 0;
+  const checkoutDeliveryFee = pickupDefault ? 0 : deliveryFee;
   const discount = !selectedVoucher ? 0
-    : selectedVoucher.type === 'fixed_discount' ? Math.min(subtotal + deliveryFee, selectedVoucher.value)
+    : selectedVoucher.type === 'fixed_discount' ? Math.min(subtotal + checkoutDeliveryFee, selectedVoucher.value)
       : selectedVoucher.type === 'percentage_discount' ? Math.min(subtotal, Math.round(subtotal * selectedVoucher.value / 100))
-        : selectedVoucher.type === 'free_delivery' ? deliveryFee : 0;
-  const total = Math.max(0, subtotal + deliveryFee - discount);
+        : selectedVoucher.type === 'free_delivery' ? checkoutDeliveryFee : 0;
+  const total = Math.max(0, subtotal + checkoutDeliveryFee - discount);
+  const pickupCards = pickupLocations.length
+    ? pickupLocations.map(location => `<label class="fulfillment-location-card"><input type="radio" name="pickupLocationId" value="${location.id}" ${pickupDefault && pickupLocations[0].id === location.id ? 'checked' : ''} required><span><b>${esc(location.name)}</b><small>${esc(location.address || t('checkout.locationReady'))}</small><em>${t('checkout.authorizedVendor')}</em></span></label>`).join('')
+    : `<div class="fulfillment-empty">${icon('info',17)}<span>${t('checkout.noPickupLocations')}</span></div>`;
   return `<div class="cart-page">
     <header class="cart-page-heading"><div><p class="eyebrow">${icon('cart',15)}${t('cart.eyebrow')}</p><h1>${t('cart.title')}</h1><p>${t('cart.pageIntro')}</p></div><a class="cart-continue" href="#/shop">${icon('arrowRight',16)}${t('cart.continueShopping')}</a></header>
     <div class="cart-checkout-layout">
@@ -546,16 +557,32 @@ function cartView() {
         </section>
         ${canCheckout ? '' : `<p class="checkout-unavailable">${icon('info',18)}${t('cart.unavailable')}</p>`}
       </section>
-      <aside class="cart-summary summary">
+      <aside class="cart-summary summary" data-cart-subtotal="${subtotal}" data-cart-config-fee="${deliveryFee}">
         <div class="cart-summary-heading"><span class="checkout-mark">${icon('receipt',19)}</span><div><p class="eyebrow">${t('cart.checkoutEyebrow')}</p><h2>${t('cart.checkoutHeading')}</h2></div></div>
         <div class="cart-total-row"><span>${t('cart.subtotal')}</span><strong>${money(subtotal)}</strong></div>
-        ${deliveryFee ? `<div class="cart-total-row"><span>${t('cart.deliveryFee')}</span><strong>${money(deliveryFee)}</strong></div>` : ''}
-        ${discount ? `<div class="cart-total-row loyalty-discount"><span>${t('loyalty.discount')}</span><strong>−${money(discount)}</strong></div>` : ''}
-        <div class="cart-total-row grand-total"><span>${t('cart.total')}</span><strong>${money(total)}</strong></div>
+        <div class="cart-total-row" data-delivery-fee-row ${checkoutDeliveryFee ? '' : 'hidden'}><span>${t('cart.deliveryFee')}</span><strong data-delivery-fee-value>${money(checkoutDeliveryFee)}</strong></div>
+        <div class="cart-total-row loyalty-discount" data-cart-discount-row ${discount ? '' : 'hidden'}><span>${t('loyalty.discount')}</span><strong data-cart-discount-value>−${money(discount)}</strong></div>
+        <div class="cart-total-row grand-total"><span>${t('cart.total')}</span><strong data-cart-grand-total>${money(total)}</strong></div>
         <div class="cart-detail-note">${icon('info',17)}<p>${t('cart.deliveryNote')} <a href="#/faq">${t('cart.learnMore')}</a></p></div>
         ${signed
           ? `<form class="form cart-checkout-form" data-form="checkout">
-              <label>${t('order.delivery')}<textarea name="delivery" required maxlength="500" placeholder="${t('order.deliveryHint')}"></textarea><small>${t('cart.deliveryHint')}</small></label>
+              <section class="checkout-fulfillment" aria-labelledby="fulfillment-title">
+                <div class="checkout-section-heading"><p class="eyebrow">${t('checkout.step')}</p><h3 id="fulfillment-title">${t('checkout.heading')}</h3><p>${t('checkout.subheading')}</p></div>
+                <div class="fulfillment-modes" role="radiogroup" aria-label="${t('checkout.heading')}">
+                  <label class="fulfillment-mode"><input type="radio" name="fulfillmentType" value="pickup" data-fulfillment-mode ${pickupDefault ? 'checked' : ''} ${pickupDefault ? '' : 'disabled'}><span>${icon('store',18)}<b>${t('checkout.pickup')}</b><small>${t('checkout.pickupHint')}</small></span></label>
+                  <label class="fulfillment-mode"><input type="radio" name="fulfillmentType" value="delivery" data-fulfillment-mode ${pickupDefault ? '' : 'checked'}><span>${icon('home',18)}<b>${t('checkout.delivery')}</b><small>${t('checkout.deliveryHint')}</small></span></label>
+                </div>
+                <div class="fulfillment-panel" data-fulfillment-panel="pickup" ${pickupDefault ? '' : 'hidden'}>
+                  <div class="fulfillment-panel-heading"><b>${t('checkout.chooseVendor')}</b><small>${t('checkout.vendorHelp')}</small></div>
+                  <div class="fulfillment-location-grid">${pickupCards}</div>
+                </div>
+                <div class="fulfillment-panel" data-fulfillment-panel="delivery" ${pickupDefault ? 'hidden' : ''}>
+                  <div class="grid2 checkout-detail-grid"><label>${t('checkout.phone')}<input name="deliveryPhone" type="tel" maxlength="40" value="${esc(state.user.phone || '')}" data-delivery-field ${pickupDefault ? '' : 'required'} placeholder="${t('checkout.phoneHint')}"></label><label>${t('checkout.town')}<input name="deliveryTown" maxlength="120" data-delivery-field ${pickupDefault ? '' : 'required'} placeholder="${t('checkout.townHint')}"></label></div>
+                  <label>${t('checkout.address')}<textarea name="deliveryAddress" maxlength="500" data-delivery-field ${pickupDefault ? '' : 'required'} placeholder="${t('checkout.addressHint')}"></textarea></label>
+                  <label>${t('checkout.instructions')}<textarea name="deliveryInstructions" maxlength="300" data-delivery-field placeholder="${t('checkout.instructionsHint')}"></textarea></label>
+                </div>
+                <input type="hidden" name="delivery" value="">
+              </section>
               ${vouchers.length ? `<label>${t('loyalty.applyVoucher')}<select name="voucherId" data-voucher-select><option value="">${t('loyalty.noVoucher')}</option>${vouchers.map(v => `<option value="${v.id}" ${String(v.id) === String(state.selectedVoucherId) ? 'selected' : ''}>${esc(v.name)} · ${esc(v.code)}</option>`).join('')}</select></label>` : ''}
               ${!state.user.referredBy ? `<details class="cart-referral"><summary>${icon('gift',16)}${t('cart.referralPrompt')}</summary><label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocomplete="off"></label></details>` : ''}
               <div class="cart-payment-note"><span>${icon('shield',18)}</span><div><b>${t('cart.paymentHeading')}</b><p>${esc(state.demo ? t('order.demo') : (state.settings.paymentInstructions || t('order.manual')))}</p></div></div>
@@ -568,6 +595,13 @@ function cartView() {
 }
 
 // ---------- account ----------
+function orderFulfillmentMarkup(order) {
+  const pickup = order.fulfillmentType === 'pickup';
+  const title = pickup ? t('checkout.pickup') : t('checkout.delivery');
+  const detail = pickup ? [order.pickupLocationName, order.pickupLocationAddress].filter(Boolean).join(' · ') : [order.deliveryPhone, order.deliveryTown, order.deliveryAddress].filter(Boolean).join(' · ');
+  const extra = pickup ? '' : order.deliveryInstructions;
+  return `<div class="order-fulfillment"><b>${esc(title)}</b><span>${esc(detail || order.delivery || '—')}</span>${extra ? `<small>${esc(extra)}</small>` : ''}</div>`;
+}
 async function accountView() {
   const [ref, ord, loyaltyResponse] = await Promise.all([
     api('GET', `/api/referrals?lang=${lang}`),
@@ -585,7 +619,7 @@ async function accountView() {
   const orders = ord.orders.map(o => `<div class="box">
       <div class="row"><b>#${o.id}</b><small>${when(o.createdAt)}</small></div><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge ${o.paymentStatus==='paid'||o.paymentStatus==='free'?'ok':'off'}">${t('payment.'+o.paymentStatus)}</span></div>
       ${o.items.map(i => `<div class="row" style="margin-top:6px"><span>${i.qty}× ${esc(i.productName)} · ${esc(i.fragrance||t('showroom.defaultGroup'))} · ${esc(i.variantLabel)}</span>${i.isFree ? `<span class="badge ok">${t('acc.free')}</span>` : `<span>${money(i.unitPriceKes * i.qty)}</span>`}</div>`).join('')}
-      ${o.delivery?`<p class="muted">${esc(o.delivery)}</p>`:''}${o.paymentStatus==='pending'?`<form class="form" data-form="paymentRef" data-id="${o.id}"><p class="muted">${esc(state.settings.paymentInstructions||t('order.manual'))}</p><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required maxlength="100"></label><button>${t('order.submitRef')}</button><button type="button" class="ghost danger" data-act="cancelOrder" data-id="${o.id}">${t('order.cancel')}</button></form>`:''}
+      ${orderFulfillmentMarkup(o)}${o.paymentStatus==='pending'?`<form class="form" data-form="paymentRef" data-id="${o.id}"><p class="muted">${esc(state.settings.paymentInstructions||t('order.manual'))}</p><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required maxlength="100"></label><button>${t('order.submitRef')}</button><button type="button" class="ghost danger" data-act="cancelOrder" data-id="${o.id}">${t('order.cancel')}</button></form>`:''}
       ${o.totalKes ? `<div class="row" style="margin-top:8px"><small></small><b>${money(o.totalKes)}</b></div>` : ''}
     </div>`).join('');
   const loyaltyRewards = loyaltyResponse.rewards.map(reward => {
@@ -1011,8 +1045,8 @@ async function adminPromos() {
 }
 async function adminOrders() {
   const { orders } = await api('GET', `/api/admin/orders?lang=${lang}`);
-  return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><div class="dispatch-items">${o.items.map(i=>`<article class="dispatch-item">${i.imageUrl?`<img src="${esc(i.imageUrl)}" alt="${esc(i.productName)}" loading="lazy">`:icon('bottle',28)}<div><b>${esc(i.productName)}</b><p>${t('sheet.groupName')}: ${esc(i.fragrance||t('showroom.defaultGroup'))}</p><p>${t('sheet.sizeShort')}: ${esc(i.variantLabel)}</p><small>${t('sheet.optionRef')}: #${i.variantId||'—'} ${i.isFree?t('acc.free'):''}</small></div><strong>${i.qty} ×</strong></article>`).join('')}</div><p class="muted">${esc(o.delivery||'—')}</p>
-    ${o.deliveryKes || o.discountKes ? `<div class="loyalty-order-metadata"><span>${t('cart.deliveryFee')}: ${money(o.deliveryKes)}</span><span>${t('loyalty.discount')}: ${money(o.discountKes)}</span></div>` : ''}
+  return `<div class="stack">${orders.map(o=>`<article class="box order-admin"><div class="row"><h3>#${o.id} · ${esc(o.customer)}</h3><b>${money(o.totalKes)}</b></div><small>${when(o.createdAt)}</small><div class="row"><span class="badge off">${t('status.'+o.status)}</span><span class="badge off">${t('payment.'+o.paymentStatus)}</span></div><div class="dispatch-items">${o.items.map(i=>`<article class="dispatch-item">${i.imageUrl?`<img src="${esc(i.imageUrl)}" alt="${esc(i.productName)}" loading="lazy">`:icon('bottle',28)}<div><b>${esc(i.productName)}</b><p>${t('sheet.groupName')}: ${esc(i.fragrance||t('showroom.defaultGroup'))}</p><p>${t('sheet.sizeShort')}: ${esc(i.variantLabel)}</p><small>${t('sheet.optionRef')}: #${i.variantId||'—'} ${i.isFree?t('acc.free'):''}</small></div><strong>${i.qty} ×</strong></article>`).join('')}</div>
+    ${orderFulfillmentMarkup(o)}${o.deliveryKes || o.discountKes ? `<div class="loyalty-order-metadata"><span>${t('cart.deliveryFee')}: ${money(o.deliveryKes)}</span><span>${t('loyalty.discount')}: ${money(o.discountKes)}</span></div>` : ''}
     ${o.paymentStatus==='pending'?`<form class="form" data-form="confirmPayment" data-id="${o.id}"><p class="muted">${t('admin.verify')}</p><div class="grid2"><label>${t('order.reference')}<input name="reference" value="${esc(o.paymentRef||'')}" required></label><label>${t('admin.amount')}<input type="number" name="amount" required min="1"></label></div><button class="primary">${t('admin.confirmPayment')}</button><button type="button" data-act="adminStatus" data-id="${o.id}" data-status="cancelled">${t('order.cancel')}</button></form>`:({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]?`<button data-act="adminStatus" data-id="${o.id}" data-status="${{confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]}">${t('status.'+({confirmed:'packed',packed:'dispatched',dispatched:'delivered'}[o.status]))}</button>`:'')}
     ${o.paymentStatus==='paid'&&!['cancelled','refunded'].includes(o.status)?`<button type="button" class="ghost danger" data-act="refundOrder" data-id="${o.id}">${t('loyalty.recordRefund')}</button>`:''}
     </article>`).join('')||t('acc.noOrders')}</div>`;
@@ -1226,7 +1260,7 @@ function moveProductGallery(direction) {
 
 const FORMS = {
   search(f){search=f.elements.namedItem('q').value.trim();updateShopFilters();},
-  async checkout(f){try{checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey,voucherId:f.elements.voucherId?.value||null});state.cart=[];saveCart();checkoutKey=null;state.selectedVoucherId='';state.loyaltyData=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':r.paymentStatus==='free'?'loyalty.orderApplied':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
+  async checkout(f){try{const fulfillmentType=f.elements.fulfillmentType.value;const pickupLocationId=f.elements.pickupLocationId?.value||'';const location=state.pickupLocations.find(item=>String(item.id)===String(pickupLocationId));const details={phone:f.elements.deliveryPhone?.value.trim()||'',town:f.elements.deliveryTown?.value.trim()||'',address:f.elements.deliveryAddress?.value.trim()||'',instructions:f.elements.deliveryInstructions?.value.trim()||''};if(fulfillmentType==='pickup'){if(!location)throw new Error('err.invalid_input');f.elements.delivery.value=`Pickup · ${location.name}${location.address?` · ${location.address}`:''}`;}else{f.elements.delivery.value=`Delivery · ${details.phone} · ${details.town} · ${details.address}${details.instructions?` · ${details.instructions}`:''}`;}checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,fulfillmentType,pickupLocationId:fulfillmentType==='pickup'?Number(pickupLocationId):null,deliveryDetails:details,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey,voucherId:f.elements.voucherId?.value||null});state.cart=[];saveCart();checkoutKey=null;state.selectedVoucherId='';state.loyaltyData=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':r.paymentStatus==='free'?'loyalty.orderApplied':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
   async claim(f){try{const id=f.dataset.id;claimKeys[id] ||= key();await api('POST','/api/rewards/claim',{productId:+id,variantId:+f.variantId.value,delivery:f.delivery.value,requestKey:claimKeys[id]});delete claimKeys[id];toast(t('acc.claimed.ok'));render();}catch(e){fail(e);}},
   async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
   async confirmPayment(f){if(!confirm(t('admin.verify')))return;try{await api('POST',`/api/admin/orders/${f.dataset.id}/confirm`,{reference:f.reference.value,amount:+f.amount.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
@@ -1651,6 +1685,23 @@ document.addEventListener('change',e=>{
     updateShopFilters();
   }
   if(e.target.matches('[data-voucher-select]')){state.selectedVoucherId=e.target.value;checkoutKey=null;render();}
+  if(e.target.matches('[data-fulfillment-mode]')){
+    const form=e.target.closest('.cart-checkout-form');
+    if(form){
+      const mode=e.target.value;
+      form.querySelectorAll('[data-fulfillment-panel]').forEach(panel=>{const active=panel.dataset.fulfillmentPanel===mode;panel.hidden=!active;panel.querySelectorAll('[data-delivery-field]').forEach(field=>{field.required=active&&field.dataset.deliveryField!==undefined&&mode==='delivery';});panel.querySelectorAll('input[name="pickupLocationId"]').forEach(field=>{field.required=active&&mode==='pickup';});});
+      form.querySelectorAll('.fulfillment-mode').forEach(label=>label.classList.toggle('selected',label.querySelector('input')?.checked));
+      const summary=form.closest('.cart-summary');
+      if(summary){
+        const subtotal=Number(summary.dataset.cartSubtotal||0),fee=mode==='delivery'?Number(summary.dataset.cartConfigFee||0):0,voucher=(state.loyaltyData?.wallet?.vouchers||[]).find(item=>String(item.id)===String(state.selectedVoucherId));
+        const discount=!voucher?0:voucher.type==='fixed_discount'?Math.min(subtotal+fee,voucher.value):voucher.type==='percentage_discount'?Math.min(subtotal,Math.round(subtotal*voucher.value/100)):voucher.type==='free_delivery'?fee:0;
+        const feeRow=summary.querySelector('[data-delivery-fee-row]'),discountRow=summary.querySelector('[data-cart-discount-row]');
+        if(feeRow){feeRow.hidden=!fee;summary.querySelector('[data-delivery-fee-value]').textContent=money(fee);}
+        if(discountRow){discountRow.hidden=!discount;summary.querySelector('[data-cart-discount-value]').textContent=`−${money(discount)}`;}
+        summary.querySelector('[data-cart-grand-total]').textContent=money(Math.max(0,subtotal+fee-discount));
+      }
+    }
+  }
   const sim=e.target.closest('[data-simulator]');if(sim)updateRewardSimulator(sim);
   if(e.target.matches('[data-variant-select]')){
     const card=e.target.closest('.product-card'), option=e.target.selectedOptions[0];

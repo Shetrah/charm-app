@@ -117,6 +117,21 @@ async function createApp() {
   const checkDb = result => db0.throwIfError(result);
   const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
   const validCategory = value => value == null || ['personal', 'household', 'automotive', 'other'].includes(value);
+  const validFulfillmentField = (value, max = 160) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+
+  async function authorizedPickupLocations() {
+    const [locations, assignments, classifications] = await Promise.all([
+      db.from('business_locations').select('id,name,address').eq('active', true).order('name'),
+      db.from('business_location_classifications').select('location_id,classification_id'),
+      db.from('location_classifications').select('id,name'),
+    ]);
+    const rows = checkDb(locations);
+    const links = checkDb(assignments);
+    const classes = new Map(checkDb(classifications).map(row => [row.id, String(row.name || '').toLowerCase()]));
+    const allowed = new Set(['pickup station', 'distributor', 'company outlet']);
+    const authorizedIds = new Set(links.filter(link => allowed.has(classes.get(link.classification_id))).map(link => link.location_id));
+    return rows.filter(row => authorizedIds.has(row.id)).map(row => ({ id: row.id, name: row.name, address: row.address || '' }));
+  }
 
   app.post('/api/auth/register', handle(async (req, res) => {
     const { name, email, password, phone, lang, ref } = req.body || {};
@@ -196,6 +211,10 @@ async function createApp() {
     res.json({ products, settings: { ...settings, deliveryFeeKes: deliveryConfig.delivery_fee_kes }, demo });
   }));
 
+  app.get('/api/pickup-locations', handle(async (_req, res) => {
+    res.json({ locations: await authorizedPickupLocations() });
+  }));
+
   app.get('/api/products/:id/reviews', handle(async (req, res) => {
     req.user = await currentUser(req, res);
     const productId = Number(req.params.id);
@@ -251,20 +270,48 @@ async function createApp() {
     const lines = Array.isArray(body.lines)
       ? body.lines.map(line => ({ variantId: Number(line?.variantId), qty: Number(line?.qty) }))
       : [];
-    if (typeof body.delivery !== 'string' || !body.delivery.trim() || body.delivery.length > 500 ||
+    const legacyFulfillment = body.fulfillmentType === undefined;
+    const fulfillmentType = body.fulfillmentType === 'pickup' ? 'pickup' : body.fulfillmentType === 'delivery' || legacyFulfillment ? 'delivery' : '';
+    const details = body.deliveryDetails && typeof body.deliveryDetails === 'object' ? body.deliveryDetails : {};
+    let pickupLocation = null;
+    if (!fulfillmentType || typeof body.delivery !== 'string' || !body.delivery.trim() || body.delivery.length > 500 ||
         typeof body.requestKey !== 'string' || !body.requestKey || body.requestKey.length > 100 ||
         (body.paymentRef && (typeof body.paymentRef !== 'string' || body.paymentRef.length > 100)) ||
         (body.voucherId != null && (!Number.isInteger(Number(body.voucherId)) || Number(body.voucherId) < 1))) {
       throw new RuleError('invalid_input');
     }
+    if (fulfillmentType === 'pickup') {
+      const locationId = Number(body.pickupLocationId);
+      if (!Number.isInteger(locationId) || locationId < 1) throw new RuleError('invalid_input');
+      pickupLocation = (await authorizedPickupLocations()).find(location => location.id === locationId);
+      if (!pickupLocation) throw new RuleError('invalid_input');
+    } else if (!legacyFulfillment && (!validFulfillmentField(details.phone, 40) || !validFulfillmentField(details.town, 120) ||
+      !validFulfillmentField(details.address, 500) || (details.instructions !== undefined && (typeof details.instructions !== 'string' || details.instructions.length > 300)))) {
+      throw new RuleError('invalid_input');
+    }
+    const deliverySummary = fulfillmentType === 'pickup'
+      ? `Pickup · ${pickupLocation.name}${pickupLocation.address ? ` · ${pickupLocation.address}` : ''}`
+      : legacyFulfillment ? body.delivery.trim()
+        : `Delivery · ${details.phone.trim()} · ${details.town.trim()} · ${details.address.trim()}${details.instructions?.trim() ? ` · ${details.instructions.trim()}` : ''}`;
     const orderId = await shop.placeOrder(db, req.user, lines, {
       demo,
-      delivery: body.delivery.trim(),
+      delivery: deliverySummary,
       requestKey: body.requestKey,
       ref: body.ref,
       paymentRef: body.paymentRef?.trim().toUpperCase(),
       voucherId: body.voucherId == null ? null : Number(body.voucherId),
+      fulfillmentType,
     });
+    checkDb(await db.from('orders').update({
+      fulfillment_type: fulfillmentType,
+      pickup_location_id: pickupLocation?.id || null,
+      pickup_location_name: pickupLocation?.name || '',
+      pickup_location_address: pickupLocation?.address || '',
+      delivery_phone: fulfillmentType === 'delivery' && !legacyFulfillment ? details.phone.trim() : '',
+      delivery_town: fulfillmentType === 'delivery' && !legacyFulfillment ? details.town.trim() : '',
+      delivery_address: fulfillmentType === 'delivery' && !legacyFulfillment ? details.address.trim() : '',
+      delivery_instructions: fulfillmentType === 'delivery' && !legacyFulfillment ? (details.instructions || '').trim() : '',
+    }).eq('id', orderId));
     const order = checkDb(await db.from('orders').select('payment_status').eq('id', orderId).single());
     res.status(201).json({ orderId, paymentStatus: order.payment_status });
   }));
