@@ -702,6 +702,39 @@ async function createApp() {
     res.json({ id: locationId });
   }));
 
+  app.put('/api/admin/showroom/:id/media',requireAdmin,handle(async(req,res)=>{
+    const id=Number(req.params.id);const product=checkDb(await db.from('products').select('id').eq('id',id).maybeSingle());if(!product)throw new RuleError('not_found');
+    const bytes=req.body;const mime=String(req.headers['content-type']||'').split(';')[0];
+    const formats={'image/jpeg':['jpg',b=>b[0]===255&&b[1]===216],'image/png':['png',b=>b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))],'image/webp':['webp',b=>b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP'],'video/mp4':['mp4',b=>b.toString('ascii',4,8)==='ftyp'],'application/pdf':['pdf',b=>b.toString('ascii',0,5)==='%PDF-']};
+    const format=formats[mime];if(!Buffer.isBuffer(bytes)||bytes.length<12||bytes.length>4194304||!format||!format[1](bytes))throw new RuleError('invalid_input');
+    const path=`${id}/${require('node:crypto').randomUUID()}.${format[0]}`;
+    checkDb(await db.storage.from('showroom-media').upload(path,bytes,{contentType:mime,upsert:false,cacheControl:'31536000'}));
+    res.status(201).json({url:db.storage.from('showroom-media').getPublicUrl(path).data.publicUrl,type:mime.startsWith('image/')?'image':mime==='video/mp4'?'video':'guide'});
+  }));
+
+  app.get('/api/showroom', handle(async (req,res)=>{
+    res.json({records:checkDb(await db.from('product_showrooms').select('*').eq('published',true))});
+  }));
+  app.get('/api/admin/showroom/:id',requireAdmin,handle(async(req,res)=>{
+    res.json({record:checkDb(await db.from('product_showrooms').select('*').eq('product_id',Number(req.params.id)).maybeSingle())});
+  }));
+  app.put('/api/admin/showroom/:id',requireAdmin,handle(async(req,res)=>{
+    const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1||typeof req.body?.published!=='boolean')throw new RuleError('invalid_input');
+    let content;try{content=require('./showroom').validateShowroom(req.body.content);}catch{throw new RuleError('invalid_input');}
+    const product=checkDb(await db.from('products').select('id').eq('id',id).maybeSingle());if(!product)throw new RuleError('not_found');
+    const variants=checkDb(await db.from('variants').select('id').eq('product_id',id));
+    const assigned=[...Object.keys(content.variantDetails).map(Number),...content.media.filter(m=>m.variantId).map(m=>m.variantId)];
+    if(assigned.some(id=>!variants.some(v=>v.id===id)))throw new RuleError('invalid_input');
+    checkDb(await db.from('product_showrooms').upsert({product_id:id,published:req.body.published,content,updated_at:new Date().toISOString()}));
+    await audit(req.user.id,'showroom_updated',String(id));res.json({ok:true});
+  }));
+  app.get('/api/merchandiser',handle(async(req,res)=>{
+    const products=await shop.listProducts(db,langOf(req));const records=checkDb(await db.from('product_showrooms').select('*').eq('published',true));
+    products.forEach(p=>p.showroom=records.find(r=>r.product_id===p.id));
+    const budget=req.query.budget==null||req.query.budget===''?Infinity:Number(req.query.budget);if(budget<0||Number.isNaN(budget))throw new RuleError('invalid_input');
+    res.json({recommendations:require('./showroom').recommend(products,{purpose:req.query.purpose||'',budget,fragrance:req.query.fragrance||''})});
+  }));
+
   app.get('/api/admin/products', requireAdmin, handle(async (req, res) => {
     res.json({ products: await shop.listProducts(db, langOf(req), { includeInactive: true }) });
   }));

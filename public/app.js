@@ -233,7 +233,7 @@ async function render() {
   if (route.name === 'account' && state.user?.role === 'admin') { location.hash = '#/admin'; return; }
   if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
   try {
-    if (['home', 'shop', 'cart', 'account'].includes(route.name)) await loadProducts();
+    if (['home', 'shop', 'cart', 'account', 'product', 'merchandiser', 'compare'].includes(route.name)) await loadProducts();
       if (route.name === 'cart' && state.user?.role === 'customer' && !state.loyaltyData) state.loyaltyData = await api('GET', '/api/loyalty');
   } catch (e) {
     if (seq !== renderSeq) return;
@@ -252,6 +252,9 @@ async function render() {
   try {
     if (route.name === 'home') html = homeView();
     else if (route.name === 'shop') html = shopView();
+    else if (route.name === 'product') html = await showroomView(Number(route.params.get('id')), Number(route.params.get('variant')));
+    else if (route.name === 'merchandiser') html = await merchandiserView();
+    else if (route.name === 'compare') html = await compareView(route.params.get('ids'));
     else if (route.name === 'cart') html = cartView();
     else if (route.name === 'account') html = await accountView();
     else if (route.name === 'login') html = authView(route.params.get('mode') || 'login');
@@ -358,26 +361,24 @@ function productCard(p, featured = false, hidden = false) {
   const sold = p.variants.every(v => v.stock <= 0);
   const selected = p.variants.find(v => v.stock > 0) || p.variants[0];
   const fallback = productIcon(p);
-  const initialImage = selected?.imageUrl || p.imageUrl || '';
+  const initialImage = p.imageUrl || selected?.imageUrl || '';
+  const startingPrice = Math.min(...p.variants.map(v=>v.priceNowKes));
   const searchText = `${p.name} ${p.description}`.toLowerCase();
   const hasImages = !!p.imageUrl || p.variants.some(v => v.imageUrl);
   const artContent = initialImage
     ? `<img data-product-image data-fallback="${fallback}" src="${esc(initialImage)}" alt="" loading="lazy">`
     : icon(fallback, 48);
   const art = hasImages
-    ? `<button type="button" class="art product-gallery-trigger" data-act="openProductGallery" data-fallback="${fallback}" aria-label="${esc(t('shop.viewImages', { name: p.name }))}">${artContent}</button>`
+    ? `<button type="button" class="art product-gallery-trigger" data-act="viewProduct" data-id="${p.id}" data-fallback="${fallback}" aria-label="${esc(t('shop.viewImages', { name: p.name }))}">${artContent}</button>`
     : `<div class="art">${artContent}</div>`;
   return `<article class="card product-card${featured ? ' featured-product-card' : ''}" data-shop-category="${esc(p.category)}" data-shop-search="${esc(searchText)}" ${hidden ? 'hidden' : ''}>
     ${art}
     ${featured ? `<span class="featured-label">${icon('sparkle', 15)}${t('shop.featuredPick')}</span>` : ''}
     <span class="cat">${esc(t('cat.' + p.category))}</span>
-    <div class="row"><h3>${esc(p.name)}</h3>${p.promoPct ? `<span class="badge">${t('shop.off', { pct: p.promoPct })}</span>` : ''}</div>
+    <div class="row"><h3><a href="#/product?id=${p.id}" data-act="viewProduct" data-id="${p.id}">${esc(p.name)}</a></h3>${p.promoPct ? `<span class="badge">${t('shop.off', { pct: p.promoPct })}</span>` : ''}</div>
     <button type="button" data-act="reviews" data-id="${p.id}">${t('ui.extra0')}</button><p class="purchase-popularity"><span aria-hidden="true">${'&#9733;'.repeat(p.purchaseCount ? Math.max(1,Math.ceil(5*p.purchaseCount/Math.max(1,...state.products.map(x=>x.purchaseCount||0)))):0)}${'&#9734;'.repeat(5-(p.purchaseCount ? Math.max(1,Math.ceil(5*p.purchaseCount/Math.max(1,...state.products.map(x=>x.purchaseCount||0)))):0))}</span> ${t('shop.popularityCount',{n:p.purchaseCount||0})}</p><p class="muted product-description">${esc(p.description)}</p>
-    <div class="foot"><div class="price"><span data-selected-price>${money(selected?.priceNowKes || 0)}</span> ${p.promoPct ? `<span class="was" data-selected-was>${money(selected?.priceKes || 0)}</span>` : '<span class="was" data-selected-was hidden></span>'}</div>
-      <select aria-label="${t('shop.small')}" data-variant-select ${sold ? 'disabled' : ''}>
-        ${p.variants.map(v => `<option value="${v.id}" data-price-now="${v.priceNowKes}" data-price="${v.priceKes}" data-image="${esc(v.imageUrl || p.imageUrl || '')}" data-label="${esc(v.label)}" data-stock="${v.stock}" ${v.id === selected?.id ? 'selected' : ''} ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)} · ${money(v.priceNowKes)}${v.stock <= 0 ? ' — ' + t('shop.soldout') : ''}</option>`).join('')}
-      </select>
-      <button class="primary block" data-act="add" data-id="${p.id}" ${sold ? 'disabled' : ''}>${sold ? t('shop.soldout') : t('shop.add')}</button>
+    <div class="foot"><div class="price">${Number.isFinite(startingPrice)?`${t('shop.from')} ${money(startingPrice)}`:''}</div>
+      <button type="button" class="primary block" data-act="viewProduct" data-id="${p.id}">${t('showroom.details')}</button>
     </div>
   </article>`;
 }
@@ -415,7 +416,7 @@ function homeView() {
     <div class="benefits">
       <span>${icon('store')}${t('shop.direct')}</span><span>${icon('shield')}${t('shop.secure')}</span><span>${icon('gift')}${t('shop.rewards')}</span>
     </div>
-    <section class="home-rewards"><p class="eyebrow">${icon('gift')} SHOP. SHARE. GET REWARDED.</p><h2>${t('ui.extra3')}</h2><p>${t('ui.extra4')}</p><p>${t('ui.extra5')}</p><a class="btn primary" href="#/account">Explore my rewards ${icon('arrowRight')}</a></section>${categorySection()}
+    <section class="home-rewards"><p class="eyebrow">${icon('gift')} SHOP. SHARE. GET REWARDED.</p><h2>${t('ui.extra3')}</h2><p>${t('ui.extra4')}</p><p>${t('ui.extra5')}</p><a class="btn primary" href="#/account">Explore my rewards ${icon('arrowRight')}</a></section><a class="btn showroom-assistant-link" href="#/merchandiser">${t('showroom.assistant')}</a>${categorySection()}
     ${featuredSection()}
     <section class="home-story">
       <div class="home-story-copy"><p class="eyebrow">${icon('sparkle', 15)}${t('home.storyEyebrow')}</p><h2>${t('home.storyTitle')}</h2><p>${t('home.storyBody')}</p><a class="text-link" href="#/about">${t('home.learnMore')}${icon('arrowRight', 17)}</a></div>
@@ -684,7 +685,7 @@ function adminLoginView() {
 
 // ---------- admin ----------
 const ADMIN_PAGES = [
-  ['distributors', 'users'], ['locations', 'store'], ['overview', 'grid'], ['rules', 'gift'], ['loyalty', 'sparkle'], ['products', 'box'],
+  ['distributors', 'users'], ['showroom', 'sparkle'], ['locations', 'store'], ['overview', 'grid'], ['rules', 'gift'], ['loyalty', 'sparkle'], ['products', 'box'],
   ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
 ];
 
@@ -734,7 +735,7 @@ async function adminView(tab) {
   const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
   const body = cur === 'overview'
     ? adminOverview((await api('GET', '/api/admin/summary')))
-    : await ({ distributors: adminDistributors, locations: adminLocations, rules: adminRules, loyalty: adminLoyalty, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+    : await ({ showroom: adminShowroom, distributors: adminDistributors, locations: adminLocations, rules: adminRules, loyalty: adminLoyalty, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
   return adminFrame(cur, body);
 }
 function adminOverview(sum) {
@@ -1024,15 +1025,48 @@ async function adminCustomers() {
 }
 
 async function adminAudit(){const {events,rewards}=await api('GET','/api/admin/audit');return `<div class="two"><div class="box"><h3>${t('admin.auditActions')}</h3>${events.map(e=>`<p><b>${esc(e.action)}</b><br><small>${when(e.created_at)} · #${e.admin_id} · ${esc(e.details)}</small></p>`).join('')||'—'}</div><div class="box"><h3>${t('admin.auditRewards')}</h3>${rewards.map(e=>`<p><b>${esc(e.kind)} ${e.units}</b><br><small>#${e.user_id} · #${e.product_id} · ${t('admin.order')} #${e.order_id}</small></p>`).join('')||'—'}</div></div>`;}
+async function showroomView(id,variantId){
+ const p=state.products.find(p=>p.id===id);if(!p)return `<section class="box">${t('err.not_found')}</section>`;
+ const {records}=await api('GET','/api/showroom');const record=records.find(r=>r.product_id===id);const content=record?.content||{};const generalFields=content.translations?.[lang]||{};
+ const v=p.variants.find(v=>v.id===variantId)||p.variants.find(v=>v.stock>0)||p.variants[0];if(!v)return '';
+ const details=content.variantDetails?.[v.id]||{};
+ const fields={...generalFields,...details.translations?.[lang]};const media=(content.media||[]).filter(m=>!m.variantId||m.variantId===v.id);
+ const image=media.find(m=>m.type==='image'&&m.variantId===v.id)?.url||v.imageUrl||media.find(m=>m.type==='image')?.url||p.imageUrl;
+ const related=(content.related||[]).map(id=>state.products.find(p=>p.id===id)).filter(p=>p&&p.variants.some(v=>v.stock>0));
+ const pricePer=details.volumeMl?`${money(v.priceNowKes/(details.volumeMl/1000))} / L`:details.weightGrams?`${money(v.priceNowKes/(details.weightGrams/1000))} / kg`:'';
+ let recent=[];try{recent=JSON.parse(localStorage.getItem('charm_recent')||'[]');}catch{}localStorage.setItem('charm_recent',JSON.stringify([id,...recent.filter(x=>x!==id)].slice(0,12)));
+ return `<div class="showroom-page"><a href="#/shop">${t('nav.shop')}</a><section class="showroom-main product-card"><div class="showroom-gallery">${image?`<button class="art" data-act="openProductGallery"><img src="${esc(image)}" alt="${esc(p.name)}"></button>`:''}<div class="showroom-thumbnails">${media.filter(m=>m.type==='image').map(m=>`<button data-act="showroomImage" data-image="${esc(m.url)}"><img loading="lazy" src="${esc(m.url)}" alt="${esc(m.title)}"></button>`).join('')}</div></div><div class="showroom-purchase"><span class="cat">${t('cat.'+p.category)}</span><h1>${esc(p.name)}</h1><p class="showroom-variant-title">${esc(v.label)}</p><p>${esc(fields.overview||p.description)}</p><strong class="price">${money(v.priceNowKes)}</strong><p>${esc(pricePer)}</p><label>${t('shop.small')}<select data-showroom-variant data-product="${p.id}" data-variant-select>${p.variants.map(x=>`<option value="${x.id}" ${x.id===v.id?'selected':''} data-image="${esc(x.imageUrl||p.imageUrl)}" data-label="${esc(x.label)}">${esc(x.label)} · ${money(x.priceNowKes)} · ${x.stock}</option>`).join('')}</select></label><p>${Object.entries(details).filter(([k])=>!['volumeMl','weightGrams','translations'].includes(k)).map(([k,value])=>`${esc(t('showroom.'+k))}: ${esc(value)}`).join(' · ')}</p><label>${t('showroom.quantity')}<input data-showroom-qty type="number" value="1" min="1" max="${Math.min(50,v.stock)}" ${v.stock?'':'disabled'}></label><p>${t('showroom.selected')} <span data-showroom-total>${money(v.priceNowKes)}</span></p><button class="primary block" data-act="add" data-id="${p.id}" ${v.stock?'':'disabled'}>${t('shop.add')}</button><button data-act="compareProduct" data-id="${p.id}">${t('showroom.compare')}</button><button data-act="reviews" data-id="${p.id}">${t('ui.extra0')}</button></div></section><div class="showroom-education">${['benefits','usage','applications','ingredients','safety','storage','faq'].filter(k=>fields[k]).map(k=>`<details><summary>${t('showroom.'+k)}</summary><p>${esc(fields[k])}</p></details>`).join('')}</div><section class="showroom-videos">${media.filter(m=>m.type==='video').map(m=>`<article><h3>${esc(m.title)}</h3><video controls preload="none" src="${esc(m.url)}"></video></article>`).join('')}${media.filter(m=>m.type==='youtube').map(m=>{const url=new URL(m.url);const id=url.hostname==='youtu.be'?url.pathname.slice(1):url.searchParams.get('v')||url.pathname.split('/').pop();return /^[A-Za-z0-9_-]{11}$/.test(id||'')?`<article><h3>${esc(m.title)}</h3><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${id}" title="${esc(m.title)}" allow="fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>`:'';}).join('')}${media.filter(m=>m.type==='guide').map(m=>`<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a>`).join('')}</section>${related.length?`<h2>${t('showroom.related')}</h2><div class="grid">${related.map(p=>productCard(p)).join('')}</div>`:''}</div>`;
+}
+let comparisonIds=[];
+async function compareView(ids){
+ const chosen=(ids||'').split(',').map(Number).slice(0,4);comparisonIds=chosen.filter(id=>state.products.some(p=>p.id===id));
+ const products=state.products.filter(p=>chosen.includes(p.id));const {records}=await api('GET','/api/showroom');
+ const rows=['overview','benefits','applications','usage','safety'];
+ return `<section class="box"><h1>${t('showroom.compare')}</h1><label>${t('showroom.addComparison')}<select data-compare-select><option value="">${t('showroom.choose')}</option>${state.products.filter(p=>!chosen.includes(p.id)).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label><div class="showroom-comparison">${products.map(p=>{const c=records.find(r=>r.product_id===p.id)?.content||{};const fields=c.translations?.[lang]||{};return `<article><h2>${esc(p.name)}</h2>${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy">`:''}${p.variants.map(v=>{const d=c.variantDetails?.[v.id]||{};const rate=d.volumeMl?`${money(v.priceNowKes/(d.volumeMl/1000))}/L`:d.weightGrams?`${money(v.priceNowKes/(d.weightGrams/1000))}/kg`:'';return `<section><b>${esc(v.label)}</b><p>${money(v.priceNowKes)} · ${v.stock}</p><p>${esc(rate)}</p>${['fragrance','formulation','packaging'].filter(k=>d[k]).map(k=>`<p>${t('showroom.'+k)}: ${esc(d[k])}</p>`).join('')}</section>`;}).join('')}${rows.map(key=>`<section><h3>${t('showroom.'+key)}</h3><p>${esc(fields[key]||(key==='overview'?p.description:t('showroom.notProvided')))}</p></section>`).join('')}<a href="#/product?id=${p.id}">${t('showroom.details')}</a></article>`;}).join('')}</div><a href="#/shop">${t('nav.shop')}</a></section>`;
+}
+document.addEventListener('change',e=>{if(e.target.matches('[data-compare-select]')&&e.target.value){comparisonIds.push(+e.target.value);location.hash=`#/compare?ids=${comparisonIds.slice(-4).join(',')}`;}});
+async function merchandiserView(){const {records}=await api('GET','/api/showroom');const purposes=[...new Set(records.flatMap(r=>r.content.purposes||[]))];return `<section class="box showroom-assistant"><span class="chip">CHARM</span><h1>${t('showroom.assistant')}</h1><p>${t('showroom.guidance')}</p><form class="form" data-form="merchandiser"><label>${t('showroom.purpose')}<select name="purpose"><option value="">${t('shop.all')}</option>${purposes.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label><label>${t('showroom.budget')}<input name="budget" type="number" min="0" step="1"></label><label>${t('showroom.fragrance')}<input name="fragrance" maxlength="200"></label><button class="primary">${t('showroom.find')}</button></form><div data-merchandiser-results aria-live="polite"></div></section>`;}
+async function adminShowroom(){const {products}=await api('GET','/api/admin/products');return `<section class="box"><h2>${t('admin.tab.showroom')}</h2><p>${t('showroom.adminHelp')}</p><div class="grid">${products.map(p=>`<article><h3>${esc(p.name)}</h3><button data-act="editShowroom" data-id="${p.id}">${t('showroom.edit')}</button><a href="#/product?id=${p.id}">${t('showroom.details')}</a></article>`).join('')}</div><div id="showroom-editor"></div></section>`;}
+
 // ---------- actions ----------
 const ACTIONS = {
   async logout(){try{await api('POST','/api/auth/logout');state.user=null;claimKeys={};checkoutKey=null;location.hash='#/home';render();}catch(e){fail(e);}},
   async cancelOrder(id){if(!confirm(t('order.cancelAsk')))return;try{await api('PATCH',`/api/orders/${id}`,{cancel:true});render();}catch(e){fail(e);}},
   async adminStatus(id,el){if(!confirm(t('admin.confirmChange')))return;try{await api('PATCH',`/api/admin/orders/${id}`,{status:el.dataset.status});render();}catch(e){fail(e);}},
+  viewProduct(id,el) {
+    const selected=el.closest('.product-card')?.querySelector('[data-variant-select]')?.value;
+    location.hash=`#/product?id=${id}${selected?`&variant=${selected}`:''}`;
+  },
   add(id, el) {
     const vid = +el.closest('.product-card').querySelector('[data-variant-select]').value;
+    const quantityInput = el.closest('.product-card').querySelector('[data-showroom-qty]');
+    const requestedQty = quantityInput ? Number(quantityInput.value) : 1;
+    if (!Number.isInteger(requestedQty) || requestedQty < 1 || requestedQty > 50) return toast(t('err.invalid_input'),true);
     const line = state.cart.find(c => c.variantId === vid);
-    if (line) line.qty = Math.min(50, line.qty + 1); else state.cart.push({ variantId: vid, qty: 1 });
+    const selectedVariant=state.products.flatMap(p=>p.variants).find(v=>v.id===vid);
+    const nextQty=(line?.qty||0)+requestedQty;
+    if (!selectedVariant || nextQty>Math.min(50,selectedVariant.stock)) return toast(t('err.out_of_stock'),true);
+    if (line) line.qty=nextQty; else state.cart.push({variantId:vid,qty:requestedQty});
     checkoutKey=null;saveCart(); renderChrome(); toast(t('shop.add') + ' ✓');
   },
   carouselPrev() { showHeroSlide(heroIndex - 1); },
@@ -1116,11 +1150,12 @@ const ACTIONS = {
     const select = card?.querySelector('[data-variant-select]');
     if (!card || !select) return;
     const seen = new Set();
-    const images = [...select.options].map(option => ({
+    const selectedPhoto=card.querySelector('.art img')?.src;
+    const images = [...(selectedPhoto?[{src:selectedPhoto,label:select.selectedOptions[0]?.dataset.label,variantId:select.value}]:[]), ...[...select.options].map(option => ({
       src: option.dataset.image,
       label: option.dataset.label,
       variantId: option.value,
-    })).filter(item => item.src && !seen.has(item.src) && seen.add(item.src));
+    }))].filter(item => item.src && !seen.has(item.src) && seen.add(item.src));
     if (!images.length) return;
     const selectedIndex = Math.max(0, images.findIndex(item => item.variantId === select.value));
     productGallery = { card, select, images, index: selectedIndex };
@@ -1452,6 +1487,33 @@ ACTIONS.resendVerification = async () => {
  if (!email) { toast(t('auth.enterEmail'), true); return; }
  try { await api('POST','/api/auth/resend-verification',{email}); toast(t('auth.verifyEmail')); } catch(e) { fail(e); }
 };
+
+ACTIONS.showroomImage=(_,el)=>{el.closest('.showroom-gallery').querySelector('.art img').src=el.dataset.image;};
+ACTIONS.compareProduct=id=>{if(!comparisonIds.includes(+id))comparisonIds.push(+id);comparisonIds=comparisonIds.slice(-4);location.hash=`#/compare?ids=${comparisonIds.join(',')}`;};
+let showroomEditorProducts=[];
+function showroomMediaRow(media={}) {return `<div class="showroom-media-row"><label>${t('showroom.mediaType')}<select data-media-type>${['image','video','youtube','guide'].map(type=>`<option ${media.type===type?'selected':''}>${type}</option>`).join('')}</select></label><label>${t('showroom.mediaTitle')}<input data-media-title maxlength="200" value="${esc(media.title||'')}"></label><label>HTTPS URL<input data-media-url type="url" required value="${esc(media.url||'')}"></label><label>${t('showroom.variantId')}<input data-media-variant type="number" min="1" value="${media.variantId||''}"></label><div class="row"><button type="button" data-act="mediaUp" aria-label="${t('showroom.moveUp')}">↑</button><button type="button" data-act="mediaDown" aria-label="${t('showroom.moveDown')}">↓</button><button type="button" data-act="removeMedia">${t('cart.remove')}</button></div></div>`;}
+ACTIONS.editShowroom=async id=>{
+ const [{record},{products}]=await Promise.all([api('GET',`/api/admin/showroom/${id}`),api('GET','/api/admin/products')]);showroomEditorProducts=products;
+ const content=record?.content||{};const p=products.find(p=>p.id===+id);if(!p)return;
+ const language=lang;const fields=content.translations?.[language]||{};
+ const sections={education:['overview','benefits','usage','applications','ingredients','safety','storage','faq'],seo:['seoTitle','seoDescription']};
+ const textFields=keys=>keys.map(key=>`<label>${t('showroom.'+key)}<textarea data-content-field="${key}" maxlength="10000" rows="4">${esc(fields[key]||'')}</textarea></label>`).join('');
+ const tabs=['education','variants','media','merchandising','seo','preview'];
+ document.getElementById('showroom-editor').innerHTML=`<form class="form showroom-editor" data-form="showroom" data-id="${id}" data-language="${language}"><h2>${esc(p.name)} · ${language.toUpperCase()}</h2><div class="tabs" role="tablist">${tabs.map((tab,i)=>`<button type="button" role="tab" id="editor-tab-${tab}" aria-controls="editor-panel-${tab}" aria-selected="${!i}" data-editor-tab="${tab}">${t('showroom.tab.'+tab)}</button>`).join('')}</div><section role="tabpanel" id="editor-panel-education" aria-labelledby="editor-tab-education" data-editor-panel="education">${textFields(sections.education)}</section><section role="tabpanel" id="editor-panel-variants" aria-labelledby="editor-tab-variants" data-editor-panel="variants" hidden>${p.variants.map(v=>`<fieldset data-editor-variant="${v.id}"><legend>${esc(v.label)} · #${v.id}</legend>${['sku','fragrance','formulation','packaging','volumeMl','weightGrams','packQuantity'].map(key=>`<label>${t('showroom.'+key)}<input data-variant-field="${key}" ${['volumeMl','weightGrams','packQuantity'].includes(key)?'type="number" min="0.001" step="any"':'maxlength="200"'} value="${esc(content.variantDetails?.[v.id]?.[key]??'')}"></label>`).join('')}${['overview','benefits','usage','applications','ingredients','safety','storage','faq'].map(key=>`<label>${t('showroom.'+key)}<textarea data-variant-education="${key}" maxlength="10000">${esc(content.variantDetails?.[v.id]?.translations?.[language]?.[key]||'')}</textarea></label>`).join('')}</fieldset>`).join('')}<a href="#/admin?tab=products">${t('showroom.priceInventory')}</a></section><section role="tabpanel" id="editor-panel-media" aria-labelledby="editor-tab-media" data-editor-panel="media" hidden><label>${t('showroom.upload')}<input type="file" data-showroom-upload accept="image/jpeg,image/png,image/webp,video/mp4,application/pdf"></label><p class="muted">${t('showroom.uploadHint')}</p><div data-media-list>${(content.media||[]).map(showroomMediaRow).join('')}</div><button type="button" data-act="addMedia">${t('showroom.addMedia')}</button></section><section role="tabpanel" id="editor-panel-merchandising" aria-labelledby="editor-tab-merchandising" data-editor-panel="merchandising" hidden><label>${t('showroom.purposes')}<textarea name="purposes">${esc((content.purposes||[]).join('\n'))}</textarea></label><fieldset><legend>${t('showroom.related')}</legend>${products.filter(x=>x.id!==p.id).map(x=>`<label><input type="checkbox" name="related" value="${x.id}" ${(content.related||[]).includes(x.id)?'checked':''}>${esc(x.name)}</label>`).join('')}</fieldset></section><section role="tabpanel" id="editor-panel-seo" aria-labelledby="editor-tab-seo" data-editor-panel="seo" hidden>${textFields(sections.seo)}</section><section role="tabpanel" id="editor-panel-preview" aria-labelledby="editor-tab-preview" data-editor-panel="preview" hidden><div data-showroom-preview></div></section><label><input type="checkbox" name="published" ${record?.published?'checked':''}>${t('showroom.publish')}</label><button class="primary">${t('admin.save')}</button></form>`;
+ document.querySelector('[data-form="showroom"]')._originalContent=content;
+ document.getElementById('showroom-editor').scrollIntoView({block:'start'});
+};
+function readShowroomEditor(f){const content=structuredClone(f._originalContent||{});content.translations||={};content.translations[f.dataset.language]=Object.fromEntries([...f.querySelectorAll('[data-content-field]')].map(el=>[el.dataset.contentField,el.value]));content.variantDetails=Object.fromEntries([...f.querySelectorAll('[data-editor-variant]')].map(row=>[row.dataset.editorVariant,Object.fromEntries([...row.querySelectorAll('[data-variant-field]')].filter(el=>el.value!=='').map(el=>[el.dataset.variantField,el.type==='number'?Number(el.value):el.value]))]));f.querySelectorAll('[data-editor-variant]').forEach(row=>{const id=row.dataset.editorVariant;const previous=f._originalContent?.variantDetails?.[id]?.translations||{};const fields=Object.fromEntries([...row.querySelectorAll('[data-variant-education]')].filter(el=>el.value.trim()).map(el=>[el.dataset.variantEducation,el.value]));if(Object.keys(previous).length||Object.keys(fields).length)content.variantDetails[id].translations={...previous,[f.dataset.language]:fields};});content.media=[...f.querySelectorAll('.showroom-media-row')].map(row=>({type:row.querySelector('[data-media-type]').value,title:row.querySelector('[data-media-title]').value,url:row.querySelector('[data-media-url]').value,variantId:Number(row.querySelector('[data-media-variant]').value)||null}));content.purposes=f.purposes.value.split('\n').map(s=>s.trim()).filter(Boolean);content.related=[...f.querySelectorAll('[name="related"]:checked')].map(el=>+el.value);return content;}
+document.addEventListener('change',async e=>{if(!e.target.matches('[data-showroom-upload]'))return;const input=e.target;const file=input.files?.[0];if(!file)return;if(file.size>4194304){toast(t('showroom.uploadHint'),true);input.value='';return;}input.disabled=true;try{const f=input.form;const media=await api('PUT',`/api/admin/showroom/${f.dataset.id}/media`,file);f.querySelector('[data-media-list]').insertAdjacentHTML('beforeend',showroomMediaRow({...media,title:file.name}));}catch(error){fail(error);}finally{input.disabled=false;input.value='';}});
+ACTIONS.addMedia=(_,el)=>el.form.querySelector('[data-media-list]').insertAdjacentHTML('beforeend',showroomMediaRow());
+ACTIONS.removeMedia=(_,el)=>el.closest('.showroom-media-row').remove();
+ACTIONS.mediaUp=(_,el)=>{const row=el.closest('.showroom-media-row');if(row.previousElementSibling)row.before(row.previousElementSibling);};
+ACTIONS.mediaDown=(_,el)=>{const row=el.closest('.showroom-media-row');if(row.nextElementSibling)row.after(row.nextElementSibling);};
+document.addEventListener('click',e=>{const tab=e.target.closest('[data-editor-tab]');if(!tab)return;const f=tab.form;f.querySelectorAll('[data-editor-tab]').forEach(t=>t.setAttribute('aria-selected',String(t===tab)));f.querySelectorAll('[data-editor-panel]').forEach(panel=>panel.hidden=panel.dataset.editorPanel!==tab.dataset.editorTab);if(tab.dataset.editorTab==='preview'){const c=readShowroomEditor(f);const fields=c.translations[f.dataset.language];f.querySelector('[data-showroom-preview]').innerHTML=Object.entries(fields).filter(([,v])=>v).map(([key,value])=>`<section><h3>${t('showroom.'+key)}</h3><p class="distributor-copy">${esc(value)}</p></section>`).join('');}});
+FORMS.showroom=async f=>{try{const content=readShowroomEditor(f);await api('PUT',`/api/admin/showroom/${f.dataset.id}`,{published:f.published.checked,content});f._originalContent=content;toast(t('admin.saved'));}catch(e){fail(e);}};
+FORMS.merchandiser=async f=>{try{const query=new URLSearchParams({purpose:f.purpose.value,budget:f.budget.value,fragrance:f.fragrance.value});const {recommendations}=await api('GET',`/api/merchandiser?${query}`);document.querySelector('[data-merchandiser-results]').innerHTML=recommendations.map(r=>{const p=state.products.find(p=>p.id===r.productId);const v=p?.variants.find(v=>v.id===r.variantId);return p&&v?`<article class="box"><h3>${esc(p.name)} · ${esc(v.label)}</h3><p>${money(v.priceNowKes)}</p><a href="#/product?id=${p.id}&variant=${v.id}">${t('showroom.details')}</a></article>`:'';}).join('')||`<p>${t('shop.empty')}</p>`;}catch(e){fail(e);}};
+document.addEventListener('change',e=>{if(e.target.matches('[data-showroom-variant]'))location.hash=`#/product?id=${e.target.dataset.product}&variant=${e.target.value}`;});
+document.addEventListener('input',e=>{if(e.target.matches('[data-showroom-qty]')){const route=currentRoute();const p=state.products.find(p=>p.id===+route.params.get('id'));const id=+document.querySelector('[data-showroom-variant]').value;const v=p?.variants.find(v=>v.id===id);if(v)document.querySelector('[data-showroom-total]').textContent=money(v.priceNowKes*Number(e.target.value));}});
 
 // Delegated events: works for elements rendered later.
 document.addEventListener('click', e => {

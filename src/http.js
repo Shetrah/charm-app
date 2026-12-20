@@ -14,12 +14,12 @@ function express(){
   res.clearCookie=(k,o)=>res.cookie(k,'',{...o,maxAge:0});
   res.sendFile=file=>{try{const b=fs.readFileSync(file);res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(b);}catch{res.status(404).json({error:'not_found'});}};
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Cache-Control','no-store');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   try{
    if(!['GET','HEAD','OPTIONS'].includes(req.method)){
     if(req.headers['sec-fetch-site']==='cross-site')return res.status(403).json({error:'forbidden'});
     const origin=req.headers.origin; if(origin){const expected=process.env.SITE_URL?new URL(process.env.SITE_URL).origin:null;if(new URL(origin).host!==req.headers.host && origin!==expected)return res.status(403).json({error:'forbidden'});}
-    const imageUpload=/^\/api\/admin\/products\/\d+\/(?:variants\/\d+\/)?image$/.test(url.pathname);
+    const imageUpload=/^\/api\/admin\/products\/\d+\/(?:variants\/\d+\/)?image$/.test(url.pathname) || /^\/api\/admin\/showroom\/\d+\/media$/.test(url.pathname);
     const reviewUpload=req.method === 'POST' && /^\/api\/products\/\d+\/reviews$/.test(url.pathname);
     const limit=reviewUpload?17*1024*1024:imageUpload?4*1024*1024:102400;
     let size=0, chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit){res.status(413).json({error:'invalid_input'});return;}chunks.push(chunk);}
