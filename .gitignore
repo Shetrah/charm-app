@@ -4,3 +4,15 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+.tools/
+.next/
+.turbo/
+*.tsbuildinfo
+
+.env.*
+!.env.example
+!**/.env.example
+
+.expo/
+apps/mobile/dist/

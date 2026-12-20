@@ -1,1 +1,22 @@
-{"name":"charm-shop-referral","version":"2.0.0","private":true,"description":"Charm commerce and referral rewards","scripts":{"start":"node --env-file-if-exists=.env src/server.js","test":"node --test test/*.test.js","check":"node --check public/app.js && node --check src/server.js && node --check src/supabase-db.js && node --check src/supabase-auth.js && node --check src/supabase-shop.js && node --check src/supabase-storage.js && node --check api/index.js"},"engines":{"node":"22.x"},"license":"UNLICENSED","dependencies":{"@supabase/supabase-js":"^2.120.1","nodemailer":"^10.6.7"}}
+{
+  "name": "charm-shop-referral",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Charm commerce and referral rewards",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check public/app.js && node --check src/server.js && node --check src/supabase-db.js && node --check src/supabase-auth.js && node --check src/supabase-shop.js && node --check src/supabase-storage.js && node --check api/index.js",
+    "workspace:typecheck": ".tools/node_modules/.bin/pnpm -r typecheck",
+    "storefront:dev": ".tools/node_modules/.bin/pnpm --filter @charm/storefront dev"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "nodemailer": "^10.6.7"
+  },
+  "packageManager": "pnpm@10.34.10"
+}

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Charm",
+    "slug": "charm-commerce",
+    "scheme": "charm",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}

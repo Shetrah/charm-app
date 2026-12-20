@@ -105,6 +105,7 @@ async function signInWithClient(authClient, email, password) {
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
   if (error) throw error;
   if (!data.user || !data.session) throw codedError('auth_session_missing');
+  if (data.user.email_confirmed_at === null) throw codedError('email_not_confirmed');
   return { authUser: data.user, session: data.session };
 }
 
@@ -112,7 +113,7 @@ async function registerCustomer(db, details) {
   const { data: created, error: createError } = await db.auth.admin.createUser({
     email: details.email,
     password: details.password,
-    email_confirm: true,
+    email_confirm: false,
     user_metadata: { name: details.name, phone: details.phone, lang: details.lang },
   });
   if (createError) {
@@ -136,8 +137,9 @@ async function registerCustomer(db, details) {
     throw supabaseError(profileError, 'Unable to create account profile');
   }
 
-  const { session } = await signInWithClient(db0.openAuth(), details.email, details.password);
-  return { user: profile, session };
+  const { error: mailError } = await db0.openAuth().auth.resend({ type: 'signup', email: details.email });
+  if (mailError) throw supabaseError(mailError, 'Unable to send verification email; request another email from sign in');
+  return { user: profile, session: null, verificationRequired: true };
 }
 
 async function signIn(db, email, password) {

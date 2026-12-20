@@ -513,5 +513,9 @@
   "locations.addClass": "Add a classification",
   "locations.description": "Description",
   "locations.required": "Select at least one classification.",
-  "admin.tab.distributors": "Distributors"
+  "admin.tab.distributors": "Distributors",
+  "auth.verifyEmail": "请查看邮件，确认邮箱后登录。",
+  "auth.resendVerification": "重新发送验证邮件",
+  "auth.enterEmail": "请先输入邮箱地址。",
+  "err.email_not_confirmed": "请先验证邮箱再登录。"
 }

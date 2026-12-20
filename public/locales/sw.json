@@ -513,5 +513,9 @@
   "locations.addClass": "Add a classification",
   "locations.description": "Description",
   "locations.required": "Select at least one classification.",
-  "admin.tab.distributors": "Distributors"
+  "admin.tab.distributors": "Distributors",
+  "auth.verifyEmail": "Angalia barua pepe, thibitisha anwani yako kisha ingia.",
+  "auth.resendVerification": "Tuma tena barua ya uthibitisho",
+  "auth.enterEmail": "Weka anwani yako ya barua pepe kwanza.",
+  "err.email_not_confirmed": "Thibitisha barua pepe kabla ya kuingia."
 }

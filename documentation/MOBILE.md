@@ -1,0 +1,10 @@
+# Mobile workspace validation and builds
+Expo SDK 55 / React Native 0.83.2 / React 19.2 is selected as a stable baseline. Verify native package alignment with the installed Expo CLI before builds. This app currently provides catalog/variant viewing and Auth sign-in/order viewing, not full feature parity.
+
+Copy apps/mobile/.env.example to .env.local and configure public API origin, Supabase URL and anon key. Never set a service-role key in EXPO_PUBLIC variables. Native Auth sessions use expo-secure-store. The backend accepts Bearer access tokens and still enforces requireUser/requireAdmin. Use HTTPS for API traffic. New unlinked Auth profiles require the existing registration flow before native sign-in.
+
+From workspace: pnpm --filter @charm/mobile start; pnpm --filter @charm/mobile typecheck; pnpm --filter @charm/mobile export:android. On Windows native iOS builds require EAS or macOS. Install a pinned EAS CLI after compatibility review, authenticate your Expo account and configure your own application identifier, Android package, iOS bundle identifier and EAS project. Then eas build --profile preview --platform android for APK, --profile production --platform android for AAB, and --profile production --platform ios for iOS. These commands require account/signing setup; no signed build exists yet.
+
+Remaining: native cart/checkout/rewards, deep-link Auth callback, push permissions/token lifecycle, secure-store/session device testing, offline testing, tablet/accessibility verification and store submission assets. A successful JS export is not proof of a working signed native app.
+
+Validation update: Expo dependencies installed; React/react-dom pinned to 19.2.0 to resolve peer alignment. Native TypeScript check passes. Android bundle export is being verified. Added native persistent cart, removal and server order submission with retry keys. This is not signed APK validation. Test Auth account linkage, actual checkout, network recovery and session lifecycle before release.

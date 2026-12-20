@@ -131,7 +131,7 @@ test('registers new accounts in Supabase Auth and links the returned profile', a
         createUser: async details => {
           assert.equal(details.email, profile.email);
           assert.equal(details.password, 'new-password');
-          assert.equal(details.email_confirm, true);
+          assert.equal(details.email_confirm, false);
           return { data: { user: { id: 'auth-user-21' } }, error: null };
         },
       },
@@ -147,16 +147,10 @@ test('registers new accounts in Supabase Auth and links the returned profile', a
   const previous = db0.openAuth;
   db0.openAuth = () => ({
     auth: {
-      signInWithPassword: async credentials => {
-        assert.equal(credentials.email, profile.email);
-        assert.equal(credentials.password, 'new-password');
-        return {
-          data: {
-            user: { id: 'auth-user-21' },
-            session: { access_token: 'access', refresh_token: 'refresh' },
-          },
-          error: null,
-        };
+      resend: async request => {
+        assert.equal(request.type, 'signup');
+        assert.equal(request.email, profile.email);
+        return { error: null };
       },
     },
   });
@@ -172,7 +166,8 @@ test('registers new accounts in Supabase Auth and links the returned profile', a
       referredByCode: null,
     });
     assert.deepEqual(result.user, profile);
-    assert.equal(result.session.access_token, 'access');
+    assert.equal(result.session, null);
+    assert.equal(result.verificationRequired, true);
   } finally {
     db0.openAuth = previous;
   }

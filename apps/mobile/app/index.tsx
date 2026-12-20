@@ -1,0 +1,9 @@
+import {useEffect,useState} from 'react';
+import {ScrollView,View,Text,Image,Button,ActivityIndicator,Alert} from 'react-native';
+import {Link} from 'expo-router';
+import type {Product} from '@charm/contracts';
+import {variantImage} from '@charm/contracts';
+import {addToCart} from '../services/cart';
+import {api} from '../services/client';
+export default function Catalog(){const [products,setProducts]=useState<Product[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');async function load(){setLoading(true);setError('');try{setProducts((await api('products?lang=en')).products);}catch(e){setError(e instanceof Error?e.message:'Unavailable');}finally{setLoading(false);}}useEffect(()=>{void load();},[]);return <ScrollView contentContainerStyle={{padding:20,gap:20,backgroundColor:'#f6f5ff'}}><Link href="/account">My account</Link><Link href="/cart">Cart</Link>{loading?<ActivityIndicator/>:null}{error?<View><Text accessibilityRole="alert">{error}</Text><Button title="Retry" onPress={()=>void load()}/></View>:null}{products.map(p=><Card key={p.id} product={p}/>)}</ScrollView>;}
+function Card({product:p}:{product:Product}){const [index,setIndex]=useState(0);const v=p.variants[index];if(!v)return null;return <View style={{backgroundColor:'white',borderRadius:20,padding:18,gap:12}}><Image source={{uri:variantImage(p,v)}} style={{height:240,width:'100%'}} resizeMode="contain" accessibilityLabel={p.name}/><Text style={{fontSize:22,fontWeight:'bold',color:'#3615aa'}}>{p.name}</Text><Text>{p.description}</Text><Text>{v.label} · KES {v.priceNowKes}</Text>{p.variants.map((variant,i)=><Button key={variant.id} title={`${variant.label}${i===index?' (selected)':''}`} onPress={()=>setIndex(i)}/>)}<Text>{v.stock>0?'In stock':'Sold out'}</Text><Button title="Add to cart" disabled={v.stock<1} onPress={()=>{void addToCart(v.id).then(()=>Alert.alert('Added to cart')).catch(()=>Alert.alert('Could not update cart'));}}/></View>;}

@@ -7,7 +7,7 @@ const storage = require('./supabase-storage');
 const { sendReferralInvite } = require('./mailer');
 
 const RULE_ERRORS = new Set([
-  'account_profile_conflict', 'account_profile_missing',
+  'email_not_confirmed', 'over_email_send_rate_limit', 'account_profile_conflict', 'account_profile_missing',
   'bad_credentials', 'duplicate_payment', 'empty_cart', 'forbidden', 'invalid_input',
   'invalid_quantity', 'invalid_referral', 'invalid_transition', 'invalid_variant',
   'email_taken', 'invalid_image', 'not_enough_purchases', 'out_of_stock',
@@ -52,7 +52,7 @@ async function createApp() {
   const cookieOpts = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' };
   const cookieOf = (req, name) => (req.headers.cookie || '').split(';').map(value => value.trim())
     .find(value => value.startsWith(`${name}=`))?.slice(name.length + 1);
-  const tokenOf = req => cookieOf(req, 'sid');
+  const tokenOf = req => /^Bearer [^ ]+$/.test(req.headers.authorization || '') ? req.headers.authorization.slice(7) : cookieOf(req, 'sid');
   const refreshTokenOf = req => cookieOf(req, 'srefresh');
   const setSessionCookies = (res, session) => {
     const expiresIn = Math.max(1, Number(session.expires_in) || 3600);
@@ -136,8 +136,16 @@ async function createApp() {
       referralCode: code,
       referredByCode: ref ? String(ref).trim().toUpperCase() : null,
     });
-    setSessionCookies(res, result.session);
-    res.status(201).json({ user: publicUser(result.user), referredByApplied: !!result.user.referred_by });
+    if (result.session) setSessionCookies(res, result.session);
+    res.status(201).json({ user: result.verificationRequired ? null : publicUser(result.user), verificationRequired: !!result.verificationRequired, referredByApplied: !!result.user.referred_by });
+  }));
+
+  app.post('/api/auth/resend-verification', handle(async (req, res) => {
+    const email = req.body?.email;
+    if (typeof email !== 'string' || email.length > 254 || !/^\S+@\S+\.\S+$/.test(email.trim())) throw new RuleError('invalid_input');
+    const { error } = await db0.openAuth().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    if (error) { const failure = new Error(error.message); failure.code = error.code; throw failure; }
+    res.json({ ok: true });
   }));
 
   app.post('/api/auth/login', handle(async (req, res) => {
@@ -189,6 +197,7 @@ async function createApp() {
   }));
 
   app.get('/api/products/:id/reviews', handle(async (req, res) => {
+    req.user = await currentUser(req, res);
     const productId = Number(req.params.id);
     const reviews = checkDb(await db.from('product_reviews').select('id,rating,body,media,created_at').eq('product_id', productId).order('created_at', { ascending: false }).limit(50));
     let eligible = [];

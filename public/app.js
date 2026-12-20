@@ -657,7 +657,7 @@ function authView(mode) {
       <label for="${reg ? 'register' : 'login'}-password">${t('auth.password')}</label>
       <span class="password-control"><input id="${reg ? 'register' : 'login'}-password" name="password" type="password" required minlength="${reg ? 8 : 1}" autocomplete="${reg ? 'new-password' : 'current-password'}"><button type="button" class="password-toggle" data-act="togglePassword" aria-label="${t('auth.showPassword')}" aria-pressed="false">${icon('eye', 19)}</button></span>
       ${reg ? `<label>${t('auth.refCode')}<input name="ref" value="${esc(pendingRef)}" autocapitalize="characters"></label>` : ''}
-      <button class="primary block">${t('auth.submit')}</button>
+      <button class="primary block">${t('auth.submit')}</button><button type="button" class="ghost" data-act="resendVerification">${t('auth.resendVerification')}</button>
     </form>
     <p style="text-align:center;margin:16px 0 0"><a href="#/login?mode=${reg ? 'login' : 'register'}" class="muted">${reg ? t('auth.toLogin') : t('auth.toRegister')}</a></p>
   </div>`;
@@ -668,7 +668,7 @@ function adminLoginView() {
       <label>${t('auth.email')}<input name="email" type="email" required></label>
       <label for="admin-password">${t('auth.password')}</label>
       <span class="password-control"><input id="admin-password" name="password" type="password" required autocomplete="current-password"><button type="button" class="password-toggle" data-act="togglePassword" aria-label="${t('auth.showPassword')}" aria-pressed="false">${icon('eye', 19)}</button></span>
-      <button class="primary block">${t('auth.submit')}</button>
+      <button class="primary block">${t('auth.submit')}</button><button type="button" class="ghost" data-act="resendVerification">${t('auth.resendVerification')}</button>
     </form><a class="auth-link" href="#/home">${t('nav.home')}</a></div>`;
 }
 
@@ -1209,6 +1209,7 @@ const FORMS = {
         name: v('name'), email: v('email'), password: v('password'),
         phone: v('phone'), lang, ref: v('ref').trim(),
       });
+      if (r.verificationRequired) { toast(t('auth.verifyEmail')); location.hash = '#/login'; return; }
       state.user = r.user; state.meLoaded = true;
       clearReferral();
       toast(r.referredByApplied ? t('auth.refApplied') : t('auth.register') + ' ✓');
@@ -1434,6 +1435,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-form="dist
 FORMS.distributorApplication=async f=>{try{const answers=Object.fromEntries([...f.querySelectorAll('[data-question]')].map(x=>[x.dataset.question,x.value]));await api('PUT','/api/distributor-application',{answers,submit:f.dataset.intent==='submit',acceptTerms:f.acceptTerms.checked});await render();}catch(e){fail(e);}};
 FORMS.distributorConfig=async f=>{try{await api('PUT','/api/admin/distributor-recruitment',{title:f.title.value,content:f.content.value,terms:f.terms.value,accepting:f.accepting.checked,questions:JSON.parse(f.questions.value)});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
 FORMS.distributorReview=async f=>{try{await api('PATCH',`/api/admin/distributor-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
+
+ACTIONS.resendVerification = async () => {
+ const form = document.querySelector('form[data-form="login"], form[data-form="adminLogin"]');
+ const email = form?.elements.email?.value;
+ if (!email) { toast(t('auth.enterEmail'), true); return; }
+ try { await api('POST','/api/auth/resend-verification',{email}); toast(t('auth.verifyEmail')); } catch(e) { fail(e); }
+};
 
 // Delegated events: works for elements rendered later.
 document.addEventListener('click', e => {

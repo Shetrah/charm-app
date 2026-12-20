@@ -513,5 +513,9 @@
   "locations.addClass": "Add a classification",
   "locations.description": "Description",
   "locations.required": "Select at least one classification.",
-  "admin.tab.distributors": "Distributors"
+  "admin.tab.distributors": "Distributors",
+  "auth.verifyEmail": "Check your email, confirm your address, then sign in.",
+  "auth.resendVerification": "Resend verification email",
+  "auth.enterEmail": "Enter your email address first.",
+  "err.email_not_confirmed": "Verify your email address before signing in."
 }
