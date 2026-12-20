@@ -2183,3 +2183,38 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--teal); outline-
 .location-class-options small { overflow-wrap: anywhere; color: var(--muted); }
 
 .distributor-copy { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+
+/* Compact customer workspace; retain comfortable touch targets. */
+#app[data-route="account"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .45fr); gap: 16px; align-items: start; }
+#app[data-route="account"] > .page-head, #app[data-route="account"] > .two { grid-column: 1 / -1; }
+#app[data-route="account"] > .page-head { margin: 0; align-items: center; }
+#app[data-route="account"] .page-head h2 { margin: 0; font-size: clamp(22px, 3vw, 28px); }
+#app[data-route="account"] > .loyalty-wallet { grid-column: 1; grid-row: 2 / 4; margin: 0; padding: 20px; border-radius: 20px; box-shadow: 0 8px 24px rgb(34 18 98 / 5%); }
+#app[data-route="account"] .loyalty-wallet-hero { margin-bottom: 16px; gap: 12px; }
+#app[data-route="account"] .loyalty-wallet-mark { width: 42px; height: 42px; border-radius: 13px; }
+#app[data-route="account"] .loyalty-wallet-hero h2 { font-size: 28px; }
+#app[data-route="account"] .loyalty-wallet-hero p:last-child { font-size: 12px; }
+#app[data-route="account"] .loyalty-wallet-columns { gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#app[data-route="account"] .loyalty-section-title { margin-bottom: 8px; }
+#app[data-route="account"] .eyebrow { font-size: 10px; letter-spacing: .08em; margin-bottom: 4px; }
+#app[data-route="account"] h3 { font-size: 16px; margin-block: 4px 8px; }
+#app[data-route="account"] .loyalty-wallet-columns p { margin: 6px 0; font-size: 13px; }
+#app[data-route="account"] .loyalty-notifications { margin-top: 14px; padding-top: 10px; }
+#app[data-route="account"] .account-referral-card { margin: 0; padding: 18px; border-radius: 18px; }
+#app[data-route="account"] .code { font-size: 20px; padding: 7px 12px; margin-block: 6px; }
+#app[data-route="account"] .share-row { gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+#app[data-route="account"] .account-referral-card > p { font-size: 12px; line-height: 1.6; margin-top: 10px !important; }
+#app[data-route="account"] > .stats { margin: 0; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#app[data-route="account"] .stat { padding: 12px; }
+#app[data-route="account"] .stat b { font-size: 24px; }
+#app[data-route="account"] > .two { grid-template-columns: minmax(0, 1.6fr) minmax(260px, .7fr); gap: 16px; }
+#app[data-route="account"] .two h2 { font-size: 18px; margin: 6px 0 10px; }
+#app[data-route="account"] .box { border-radius: 18px; box-shadow: 0 5px 18px rgb(34 18 98 / 4%); }
+#app[data-route="account"] .stack { gap: 12px; }
+.account-history { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.account-history summary, .account-referrals summary { cursor: pointer; padding: 10px 0; font-weight: 700; font-size: 14px; min-height: 44px; }
+#app[data-route="account"] .loyalty-ledger-list { max-height: 280px; overflow-y: auto; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--teal, #00aaa0); outline-offset: 3px; }
+@media (min-width: 761px) { .product-card { padding: 16px; } .product-card .product-description { font-size: 14px; line-height: 1.6; } }
+@media (max-width: 900px) { #app[data-route="account"] { grid-template-columns: minmax(0,1fr); } #app[data-route="account"] > .loyalty-wallet { grid-row: auto; } #app[data-route="account"] > .stats { grid-column: 1; } #app[data-route="account"] > .two { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 520px) { #app[data-route="account"] { gap: 12px; } #app[data-route="account"] > .loyalty-wallet { padding: 16px; } #app[data-route="account"] .loyalty-wallet-columns { grid-template-columns: minmax(0,1fr); gap: 12px; } #app[data-route="account"] .page-head button { padding: 10px 14px; min-height: 44px; } }

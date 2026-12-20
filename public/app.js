@@ -603,15 +603,14 @@ async function accountView() {
       </section>
       <section><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.yourVouchers')}</p><h3>${t('loyalty.vouchers')}</h3></div></div>
         <div class="loyalty-voucher-list">${vouchers || `<p class="muted">${t('loyalty.noVouchers')}</p>`}</div>
-        <div class="loyalty-section-title loyalty-history-title"><div><p class="eyebrow">${t('loyalty.accountActivity')}</p><h3>${t('loyalty.pointsHistory')}</h3></div></div>
-        <div class="loyalty-ledger-list">${ledger || `<p class="muted">${t('loyalty.noActivity')}</p>`}</div>
+        <details class="account-history"><summary>${t('loyalty.pointsHistory')} <span class="badge">${wallet.ledger.length}</span></summary><div class="loyalty-ledger-list">${ledger || `<p class="muted">${t('loyalty.noActivity')}</p>`}</div></details>
       </section>
     </div>
     <details class="loyalty-notifications"><summary>${icon('mail',17)}${t('loyalty.notifications')} <span>${wallet.notifications.filter(note => !note.readAt).length}</span></summary>
       <div class="loyalty-notification-list">${notifications || `<p class="muted">${t('loyalty.noNotifications')}</p>`}</div>
     </details>
   </section>
-  <section class="box" style="margin-bottom:20px">
+  <section class="box account-referral-card">
     <small>${t('acc.code')}</small><br>
     <span class="code">${esc(ref.code)}</span>
     <div class="share-row">
@@ -632,9 +631,9 @@ async function accountView() {
       ${orders ? `<div class="stack">${orders}</div>` : `<div class="box muted">${t('acc.noOrders')}</div>`}
     </div>
     <div class="box">
-      <h2>${t('acc.refList')}</h2><div class="stack">${ref.referrals.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="badge ${r.purchases?'ok':'off'}">${t(r.purchases?'acc.purchased':'acc.waiting')}</span></div>`).join('')||`<p class="muted">${t('common.none')}</p>`}</div>
+      <details class="account-referrals"><summary>${t('acc.refList')} <span class="badge">${ref.referrals.length}</span></summary><div class="stack">${ref.referrals.map(r=>`<div class="row"><span>${esc(r.name)}</span><span class="badge ${r.purchases?'ok':'off'}">${t(r.purchases?'acc.purchased':'acc.waiting')}</span></div>`).join('')||`<p class="muted">${t('common.none')}</p>`}</div>
       ${referralWallet ? `<h3 class="loyalty-referral-heading">${t('loyalty.pointsReferrals')}</h3><div class="stack">${referralWallet}</div>` : ''}
-      <hr><h2>${t('acc.inviteTitle')}</h2>
+      </details><hr><h2>${t('acc.inviteTitle')}</h2>
       <form class="form" data-form="invite">
         <label>Email<textarea name="emails" rows="4" placeholder="friend@example.com, family@example.com"></textarea></label>
         <small>${t('acc.inviteHint')}</small>
