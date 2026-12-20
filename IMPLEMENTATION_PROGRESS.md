@@ -53,3 +53,8 @@ Added Expo Router app, native catalog/variant selection, account sign-in and ord
 Native cart/checkout source now uses existing transaction endpoints and persisted signature-bound retry keys. Native behavior remains unverified pending installed dependency/export checks. Build profiles are preparation, not a claim of signed binaries.
 
 Native validation result: dependency install completed, native TypeScript passed, and Expo Android production JavaScript export succeeded (1108 modules). Output is an ignored JS/Hermes bundle, not an APK/AAB. Existing 42 tests and syntax checks passed after bearer-token support. Live Auth/checkout/device validation and remaining completion matrix gaps remain outstanding.
+
+## Admin operations migration slice and build prerequisites
+Added Next /admin overview, order list, status updates and exact-amount manual payment confirmation through explicitly allowlisted proxy paths. Every upstream admin request still requires server profile role authorization. This is not complete admin parity; products/settings/rewards/distributor/merchant/warehouse modules remain outstanding. No gateway confirmation is simulated.
+
+Device inspection: adb is installed, but adb devices -l returned no attached devices. EAS CLI is not installed; signing/account access has not been established. Physical device and signed APK/AAB/iOS results cannot be claimed. Payment provider selection and secure sandbox configuration requested from user; implementation beyond manual payments remains outstanding.

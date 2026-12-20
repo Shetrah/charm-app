@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 const allowed = /^(products(?:\/\d+\/reviews)?|auth\/(?:login|register|logout|resend-verification)|me|orders(?:\/\d+)?|loyalty(?:\/redeem)?|referrals|rewards\/claim)$/;
 async function forward(request: NextRequest, context: {params: Promise<{path:string[]}>}) {
  const {path}=await context.params;const route=path.join('/');
- if(!allowed.test(route))return NextResponse.json({error:'not_found'},{status:404});
+ if(!allowed.test(route) && !/^admin\/(?:summary|orders(?:\/\d+(?:\/(?:confirm|refund))?)?|customers|products)$/.test(route))return NextResponse.json({error:'not_found'},{status:404});
  if(!['GET','HEAD'].includes(request.method)){
   const origin=request.headers.get('origin');
   if(request.headers.get('sec-fetch-site')==='cross-site'||(origin&&origin!==request.nextUrl.origin))return NextResponse.json({error:'forbidden'},{status:403});
