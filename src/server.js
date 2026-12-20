@@ -218,7 +218,11 @@ async function createApp() {
   app.get('/api/products/:id/reviews', handle(async (req, res) => {
     req.user = await currentUser(req, res);
     const productId = Number(req.params.id);
-    const reviews = checkDb(await db.from('product_reviews').select('id,rating,body,media,created_at').eq('product_id', productId).order('created_at', { ascending: false }).limit(50));
+    const reviewRows = checkDb(await db.from('product_reviews').select('id,user_id,rating,body,media,created_at').eq('product_id', productId).order('created_at', { ascending: false }).limit(50));
+    const reviewerIds = [...new Set(reviewRows.map(review => review.user_id).filter(Boolean))];
+    const reviewers = reviewerIds.length ? checkDb(await db.from('users').select('id,name').in('id', reviewerIds)) : [];
+    const reviewerNames = new Map(reviewers.map(user => [user.id, user.name]));
+    const reviews = reviewRows.map(review => ({ ...review, authorName: reviewerNames.get(review.user_id) || 'Charm customer', verified: true }));
     let eligible = [];
     if (req.user) {
       const orders = checkDb(await db.from('orders').select('id').eq('user_id', req.user.id).eq('status', 'delivered').in('payment_status', ['paid', 'free']));
