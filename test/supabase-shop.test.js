@@ -59,6 +59,10 @@ test('deleted variants keep the order-time localized label in order history', as
     order_items: [{
       product_id: 8,
       variant_id: null,
+      variant_reference: 42,
+      fragrance_snapshot: 'Lemon',
+      image_snapshot: 'https://images.example.test/lemon-5l.webp',
+      product_name_sw: 'Jina la wakati wa agizo',
       variant_label_en: 'Large bottle',
       variant_label_sw: 'Chupa kubwa',
       variant_label_zh: '大瓶',
@@ -85,5 +89,8 @@ test('deleted variants keep the order-time localized label in order history', as
   const { itemsOf } = require('../src/supabase-shop');
   const [item] = await itemsOf(db, 3, 'sw');
   assert.equal(item.variantLabel, 'Chupa kubwa');
-  assert.equal(item.productName, 'Kisafishaji');
+  assert.equal(item.productName, 'Jina la wakati wa agizo');
+  assert.equal(item.fragrance, 'Lemon');
+  assert.equal(item.imageUrl, 'https://images.example.test/lemon-5l.webp');
+  assert.equal(item.variantId, 42);
 });

@@ -11,3 +11,11 @@ test('variant education is localized and validated separately from product defau
  assert.equal(content.translations.en.usage,'General use');
  assert.throws(()=>validateShowroom({variantDetails:{2:{translations:{en:{price:'invented'}}}}}));
 });
+
+test('variant groups retain separate purchasable option specifications',()=>{
+ const content=validateShowroom({variantDetails:{11:{groupName:'a',volumeMl:250,sku:'a1'},12:{groupName:'a',volumeMl:500,sku:'a2'},21:{groupName:'b',volumeMl:250,sku:'b1'}}});
+ assert.equal(content.variantDetails[11].groupName,content.variantDetails[12].groupName);
+ assert.notEqual(content.variantDetails[11].sku,content.variantDetails[12].sku);
+ assert.equal(content.variantDetails[21].groupName,'b');
+ assert.throws(()=>validateShowroom({variantDetails:{11:{groupName:[]}}}));
+});

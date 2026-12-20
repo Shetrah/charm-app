@@ -715,6 +715,20 @@ async function createApp() {
   app.get('/api/showroom', handle(async (req,res)=>{
     res.json({records:checkDb(await db.from('product_showrooms').select('*').eq('published',true))});
   }));
+  app.get('/api/admin/showrooms',requireAdmin,handle(async(req,res)=>{
+    res.json({records:checkDb(await db.from('product_showrooms').select('product_id,published,updated_at'))});
+  }));
+  app.get('/api/admin/showroom/:id/draft',requireAdmin,handle(async(req,res)=>{
+    res.json({draft:checkDb(await db.from('showroom_editor_drafts').select('*').eq('product_id',Number(req.params.id)).eq('admin_id',req.user.id).maybeSingle())});
+  }));
+  app.put('/api/admin/showroom/:id/draft',requireAdmin,handle(async(req,res)=>{
+    const {content,tab,language}=req.body||{};const id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<1||!content||typeof content!=='object'||Array.isArray(content)||JSON.stringify(content).length>90000||!['education','variants','media','merchandising','seo','preview'].includes(tab)||!['en','sw','zh'].includes(language))throw new RuleError('invalid_input');
+    checkDb(await db.from('showroom_editor_drafts').upsert({product_id:id,admin_id:req.user.id,content,editor_tab:tab,language,updated_at:new Date().toISOString()},{onConflict:'product_id,admin_id'}));res.json({ok:true});
+  }));
+  app.delete('/api/admin/showroom/:id/draft',requireAdmin,handle(async(req,res)=>{
+    checkDb(await db.from('showroom_editor_drafts').delete().eq('product_id',Number(req.params.id)).eq('admin_id',req.user.id));res.json({ok:true});
+  }));
   app.get('/api/admin/showroom/:id',requireAdmin,handle(async(req,res)=>{
     res.json({record:checkDb(await db.from('product_showrooms').select('*').eq('product_id',Number(req.params.id)).maybeSingle())});
   }));
@@ -739,6 +753,13 @@ async function createApp() {
     res.json({ products: await shop.listProducts(db, langOf(req), { includeInactive: true }) });
   }));
 
+  app.put('/api/admin/products/:id/price-sheet',requireAdmin,handle(async(req,res)=>{
+    const id=Number(req.params.id),rows=req.body?.rows;
+    if(!Number.isSafeInteger(id)||id<1||!Array.isArray(rows)||!rows.length||rows.length>100)throw new RuleError('invalid_input');
+    const seen=new Set();for(const r of rows){if(!r||typeof r.groupName!=='string'||r.groupName.length>200||typeof r.label!=='string'||!r.label.trim()||r.label.length>100||!Number.isInteger(r.priceKes)||r.priceKes<1||!Number.isInteger(r.stock)||r.stock<0||typeof r.imageUrl!=='string'||r.imageUrl.length>2000||(r.imageUrl&&!/^https:\/\//i.test(r.imageUrl))||(r.id!=null&&(!Number.isSafeInteger(r.id)||r.id<1||seen.has(r.id))))throw new RuleError('invalid_input');if(r.id)seen.add(r.id);}
+    checkDb(await db.rpc('save_product_price_sheet',{p_admin_id:req.user.id,p_product_id:id,p_rows:rows}));res.json({ok:true});
+  }));
+
   app.put('/api/admin/products/:id', requireAdmin, handle(async (req, res) => {
     const id = Number(req.params.id);
     const body = req.body || {};
@@ -756,6 +777,7 @@ async function createApp() {
     if (body.description !== undefined && (typeof body.description !== 'string' || body.description.length > 2000)) throw new RuleError('invalid_input');
     if (body.category !== undefined && !['personal', 'household', 'automotive', 'other'].includes(body.category)) throw new RuleError('invalid_input');
     for (const variant of body.variants || []) {
+      if ((variant.groupName !== undefined && (typeof variant.groupName !== 'string' || variant.groupName.length > 200)) || (variant.label !== undefined && (typeof variant.label !== 'string' || !variant.label.trim() || variant.label.length > 100))) throw new RuleError('invalid_input');
       if (!Number.isInteger(variant.priceKes) || variant.priceKes < 1 ||
           !Number.isInteger(variant.stock) || variant.stock < 0) throw new RuleError('invalid_input');
     }
@@ -989,6 +1011,9 @@ async function createApp() {
     const body = req.body || {};
     const productId = Number(req.params.id);
     const label = String(body.label || '').trim();
+    const imageUrl=body.imageUrl||'';
+    if(typeof imageUrl!=='string'||imageUrl.length>2000||(imageUrl&&!/^https:\/\//i.test(imageUrl))||['labelSw','labelZh'].some(k=>body[k]!=null&&(typeof body[k]!=='string'||body[k].length>100)))throw new RuleError('invalid_input');
+    if(body.groupName!==undefined&&(typeof body.groupName!=='string'||body.groupName.length>200))throw new RuleError('invalid_input');
     if (!label || label.length > 100 || !Number.isInteger(body.priceKes) || body.priceKes < 1 ||
         !Number.isInteger(body.stock) || body.stock < 0 ||
         !checkDb(await db.from('products').select('id').eq('id', productId).maybeSingle())) {
@@ -996,6 +1021,8 @@ async function createApp() {
     }
     checkDb(await db.from('variants').insert({
       product_id: productId,
+      group_name: (body.groupName||'').trim(),
+      image_url: imageUrl,
       label_en: label,
       label_sw: body.labelSw || label,
       label_zh: body.labelZh || label,

@@ -48,6 +48,7 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
       promoPct: pct,
       variants: variantRows.filter(variant => variant.product_id === product.id).map(variant => ({
         id: variant.id,
+        groupName: variant.group_name || '',
         label: pick(lang, 'label', variant),
         labels: { en: variant.label_en, sw: variant.label_sw, zh: variant.label_zh },
         priceKes: variant.price_kes,
@@ -97,13 +98,17 @@ async function itemsOf(db, orderId, lang) {
   const [products, variants] = await Promise.all([
     db.from('products').select('id,name_en,name_sw,name_zh').in('id', productIds),
     variantIds.length
-      ? db.from('variants').select('id,label_en,label_sw,label_zh').in('id', variantIds)
+      ? db.from('variants').select('id,label_en,label_sw,label_zh,group_name,image_url').in('id', variantIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
   const productById = new Map(throwIfError(products).map(row => [row.id, row]));
   const variantById = new Map(throwIfError(variants).map(row => [row.id, row]));
   return items.map(item => ({
-    productName: pick(lang, 'name', productById.get(item.product_id)),
+    productName: item[`product_name_${LANGS.includes(lang)?lang:'en'}`] || pick(lang, 'name', productById.get(item.product_id)),
+    productId: item.product_id,
+    variantId: item.variant_reference || item.variant_id,
+    fragrance: item.fragrance_snapshot || variantById.get(item.variant_id)?.group_name || '',
+    imageUrl: item.image_snapshot || variantById.get(item.variant_id)?.image_url || '',
     variantLabel: item[`variant_label_${LANGS.includes(lang) ? lang : 'en'}`] ||
       (variantById.has(item.variant_id) ? pick(lang, 'label', variantById.get(item.variant_id)) : ''),
     qty: item.qty,
