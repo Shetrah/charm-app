@@ -212,7 +212,51 @@ async function createApp() {
   }));
 
   app.get('/api/pickup-locations', handle(async (_req, res) => {
+    const points = await db.from('pickup_points').select('id,station_reference,station_name,physical_address,county,town,neighbourhood,building_unit,contact_phone,alternative_phone,contact_email,latitude,longitude,operating_days,opening_time,closing_time,status,accepting_orders').eq('status', 'active').eq('accepting_orders', true).order('station_name');
+    if (!points.error) {
+      return res.json({ locations: (points.data || []).map(point => ({ id: point.id, stationReference: point.station_reference, name: point.station_name, address: [point.physical_address, point.town, point.county].filter(Boolean).join(', '), county: point.county || '', town: point.town || '', phone: point.contact_phone || '', alternativePhone: point.alternative_phone || '', email: point.contact_email || '', latitude: point.latitude, longitude: point.longitude, operatingDays: point.operating_days || '', openingTime: point.opening_time || '', closingTime: point.closing_time || '' })) });
+    }
     res.json({ locations: await authorizedPickupLocations() });
+  }));
+
+  async function operatorStations(userId) {
+    const assignments = checkDb(await db.from('pickup_point_operators').select('pickup_point_id').eq('user_id', userId).eq('active', true));
+    const ids = assignments.map(row => row.pickup_point_id);
+    if (!ids.length) return [];
+    return checkDb(await db.from('pickup_points').select('*').in('id', ids));
+  }
+  app.get('/api/pickup-point/dashboard', requireUser, handle(async (req, res) => {
+    const stations = await operatorStations(req.user.id);
+    if (!stations.length) throw new RuleError('forbidden');
+    const stationIds = stations.map(station => station.id);
+    const [inventory, deliveries, requests] = await Promise.all([
+      db.from('pickup_point_inventory_balances').select('*').in('pickup_point_id', stationIds),
+      db.from('pickup_deliveries').select('*').in('station_id', stationIds).order('created_at', { ascending: false }).limit(100),
+      db.from('pickup_point_stock_requests').select('*').in('station_id', stationIds).order('created_at', { ascending: false }).limit(100),
+    ]);
+    res.json({ stations, inventory: checkDb(inventory), deliveries: checkDb(deliveries), requests: checkDb(requests) });
+  }));
+  app.post('/api/pickup-point/stock-requests', requireUser, handle(async (req, res) => {
+    const body = req.body || {}, stationId = Number(body.stationId), variantId = Number(body.variantId), quantity = Number(body.quantity);
+    if (!Number.isInteger(stationId) || !Number.isInteger(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000 || typeof body.reason !== 'string' || body.reason.length > 1000) throw new RuleError('invalid_input');
+    const stations = await operatorStations(req.user.id);
+    if (!stations.some(station => station.id === stationId)) throw new RuleError('forbidden');
+    const variant = checkDb(await db.from('variants').select('product_id').eq('id', variantId).maybeSingle());
+    if (!variant) throw new RuleError('invalid_variant');
+    const row = checkDb(await db.from('pickup_point_stock_requests').insert({ station_id: stationId, requested_by: req.user.id, product_id: variant.product_id, variant_id: variantId, requested_quantity: quantity, reason: body.reason.trim(), status: 'pending' }).select('id').single());
+    res.status(201).json({ id: row.id });
+  }));
+  app.get('/api/admin/pickup-points', requireAdmin, handle(async (_req, res) => {
+    const [stations, operators, applications] = await Promise.all([
+      db.from('pickup_points').select('*').order('id', { ascending: false }),
+      db.from('pickup_point_operators').select('*').eq('active', true),
+      db.from('pickup_point_applications').select('*').order('id', { ascending: false }),
+    ]);
+    res.json({ stations: checkDb(stations), operators: checkDb(operators), applications: checkDb(applications) });
+  }));
+  app.post('/api/admin/pickup-point-applications/:id/approve', requireAdmin, handle(async (req, res) => {
+    const stationId = checkDb(await db.rpc('admin_approve_pickup_point_application', { p_admin_id: req.user.id, p_application_id: Number(req.params.id) }));
+    res.status(201).json({ stationId });
   }));
 
   app.get('/api/products/:id/reviews', handle(async (req, res) => {
