@@ -98,7 +98,9 @@ const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');cons
 const saveCart = () => localStorage.setItem('charm_cart', JSON.stringify(state.cart));
 const landingRouteFor = user => user?.role === 'admin'
   ? '#/admin'
-  : (state.cart.length ? '#/cart' : '#/account');
+  : user?.role === 'pickup_point'
+    ? '#/pickup-point'
+    : (state.cart.length ? '#/cart' : '#/account');
 
 // ---------- api ----------
 async function api(method, path, body) {
@@ -130,8 +132,16 @@ function renderChrome() {
   const u = state.user, n = state.cart.reduce((a, c) => a + c.qty, 0);
   const route = currentRoute().name;
   const isAdmin = route === 'admin' && u?.role === 'admin';
+  const isPickupOperator = u?.role === 'pickup_point';
   document.body.classList.toggle('admin-mode', isAdmin);
-  const links = [
+  document.body.classList.toggle('pickup-mode', isPickupOperator);
+  const links = isPickupOperator ? [
+    ['pickup-point', '#/pickup-point', t('pickup.dashboard'), 'store'],
+    ['home', '#/home', t('nav.home'), 'home'],
+    ['shop', '#/shop', t('nav.shop'), 'store'],
+    ['faq', '#/faq', t('nav.faq'), 'help'],
+    ['account', '#/pickup-point', t('pickup.operator'), 'user'],
+  ] : [
     ['home', '#/home', t('nav.home'), 'home'],
     ['shop', '#/shop', t('nav.shop'), 'store'],
     ['cart', '#/cart', `${t('nav.cart')}${n ? ` (${n})` : ''}`, 'cart'],
@@ -142,8 +152,10 @@ function renderChrome() {
   ];
   const distributorHeader = document.getElementById('distributor-header');
   distributorHeader.textContent = t('ui.extra1');
-  distributorHeader.hidden = isAdmin;
-  const primaryLinks = links.filter(([key]) => ['home', 'shop', 'cart', 'account'].includes(key));
+  distributorHeader.hidden = isAdmin || isPickupOperator;
+  const primaryLinks = isPickupOperator
+    ? links.filter(([key]) => ['pickup-point', 'home', 'shop'].includes(key))
+    : links.filter(([key]) => ['home', 'shop', 'cart', 'account'].includes(key));
   const nav = document.getElementById('nav');
   nav.hidden = isAdmin;
   nav.setAttribute('aria-label', t('nav.primary'));
@@ -158,11 +170,13 @@ function renderChrome() {
   tabbar.setAttribute('aria-label', t('nav.primary'));
   tabbar.innerHTML = isAdmin ? '' : primaryLinks.map(([k, href, label, iconName]) =>
     `<a href="${href}" class="${route === k ? 'on' : ''}"><span class="i">${icon(iconName, 19)}</span>${esc(label.replace(/ \(\d+\)$/, ''))}</a>`).join('');
-  document.querySelector('.brand').setAttribute('aria-label', t('nav.home'));
+  const brand = document.querySelector('.brand');
+  brand.setAttribute('href', isPickupOperator ? '#/pickup-point' : '#/home');
+  brand.setAttribute('aria-label', isPickupOperator ? t('pickup.dashboard') : t('nav.home'));
   document.getElementById('lang').setAttribute('aria-label', t('lang.label'));
   document.getElementById('lang').value = lang;
   document.documentElement.lang = lang;
-  document.title = `Charm Shop · ${t('nav.' + route) || ''}`.trim();
+  document.title = `Charm Shop · ${route === 'pickup-point' ? t('pickup.dashboard') : t('nav.' + route) || ''}`.trim();
 }
 
 function currentRoute() {
@@ -235,9 +249,13 @@ async function render() {
   }
   if (route.name === 'account' && !state.user) { location.hash = '#/login'; return; }
   if (route.name === 'account' && state.user?.role === 'admin') { location.hash = '#/admin'; return; }
-  if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
+  if (route.name === 'account' && state.user?.role === 'pickup_point') { location.hash = '#/pickup-point'; return; }
+  if (route.name === 'pickup-point' && !state.user) { location.hash = '#/login'; return; }
+  if (route.name === 'pickup-point' && state.user?.role !== 'pickup_point') { location.hash = state.user?.role === 'admin' ? '#/admin' : '#/account'; return; }
+  if (route.name === 'cart' && state.user?.role === 'pickup_point') { location.hash = '#/pickup-point'; return; }
+  if (route.name === 'login' && state.user) { location.hash = landingRouteFor(state.user); return; }
   try {
-    if (['home', 'shop', 'cart', 'account', 'product', 'merchandiser', 'compare'].includes(route.name)) await loadProducts();
+    if (['home', 'shop', 'cart', 'account', 'product', 'merchandiser', 'compare', 'pickup-point'].includes(route.name)) await loadProducts();
     if (route.name === 'cart' && !state.pickupLocationsLoaded) {
       try { state.pickupLocations = (await api('GET', '/api/pickup-locations')).locations || []; }
       catch { state.pickupLocations = []; }
@@ -549,6 +567,15 @@ function cartView() {
   const pickupCards = pickupLocations.length
     ? pickupLocations.map(location => `<label class="fulfillment-location-card"><input type="radio" name="pickupLocationId" value="${location.id}" ${pickupDefault && pickupLocations[0].id === location.id ? 'checked' : ''} required><span><b>${esc(location.name)}</b><small>${esc(location.address || t('checkout.locationReady'))}</small><em>${t('checkout.authorizedVendor')}</em></span></label>`).join('')
     : `<div class="fulfillment-empty">${icon('info',17)}<span>${t('checkout.noPickupLocations')}</span></div>`;
+  const mappedLocations = pickupLocations.map(location => ({ ...location, latitude: Number(location.latitude), longitude: Number(location.longitude) })).filter(location => Number.isFinite(location.latitude) && Number.isFinite(location.longitude));
+  const mapMarkup = mappedLocations.length ? (() => {
+    const latitudes = mappedLocations.map(location => location.latitude), longitudes = mappedLocations.map(location => location.longitude);
+    const latPad = Math.max(0.01, (Math.max(...latitudes) - Math.min(...latitudes)) * 0.25), lonPad = Math.max(0.01, (Math.max(...longitudes) - Math.min(...longitudes)) * 0.25);
+    const minLat = Math.min(...latitudes) - latPad, maxLat = Math.max(...latitudes) + latPad, minLon = Math.min(...longitudes) - lonPad, maxLon = Math.max(...longitudes) + lonPad;
+    const latSpan = Math.max(0.0001, maxLat - minLat), lonSpan = Math.max(0.0001, maxLon - minLon);
+    const markers = mappedLocations.map(location => { const left = ((location.longitude - minLon) / lonSpan) * 100, top = (1 - ((location.latitude - minLat) / latSpan)) * 100, selected = String(pickupLocations[0]?.id) === String(location.id); return `<button type="button" class="pickup-map-marker ${selected ? 'selected' : ''}" data-pickup-map-select="${location.id}" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%" title="${esc(location.name)}" aria-label="${esc(location.name)}" aria-pressed="${selected}">${icon('store',17)}</button>`; }).join('');
+    return `<div class="pickup-map-section"><div class="pickup-map-heading"><b>${t('checkout.mapTitle')}</b><small>${t('checkout.mapHint')}</small></div><div class="pickup-map" role="group" aria-label="${t('checkout.mapTitle')}"><iframe title="${t('checkout.mapTitle')}" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${minLon},${minLat},${maxLon},${maxLat}&layer=mapnik"></iframe><div class="pickup-map-markers">${markers}</div></div></div>`;
+  })() : `<div class="pickup-map-unavailable">${icon('info',17)}<span>${t('checkout.mapUnavailable')}</span></div>`;
   return `<div class="cart-page">
     <header class="cart-page-heading"><div><p class="eyebrow">${icon('cart',15)}${t('cart.eyebrow')}</p><h1>${t('cart.title')}</h1><p>${t('cart.pageIntro')}</p></div><a class="cart-continue" href="#/shop">${icon('arrowRight',16)}${t('cart.continueShopping')}</a></header>
     <div class="cart-checkout-layout">
@@ -578,6 +605,7 @@ function cartView() {
                 </div>
                 <div class="fulfillment-panel" data-fulfillment-panel="pickup" ${pickupDefault ? '' : 'hidden'}>
                   <div class="fulfillment-panel-heading"><b>${t('checkout.chooseVendor')}</b><small>${t('checkout.vendorHelp')}</small></div>
+                  ${mapMarkup}
                   <div class="fulfillment-location-grid">${pickupCards}</div>
                 </div>
                 <div class="fulfillment-panel" data-fulfillment-panel="delivery" ${pickupDefault ? 'hidden' : ''}>
@@ -998,6 +1026,8 @@ async function adminDistributors(){const d=await api('GET','/api/admin/distribut
 async function pickupPointAdminView(){
  try {
    const d = await api('GET','/api/admin/pickup-points');
+   let c = { stations: d.stations || [], products: [], rules: [], entries: [], settlements: [] };
+   try { c = await api('GET','/api/admin/pickup-commissions'); } catch {}
    const pending = d.applications.filter(a => ['submitted','under_review','information_required'].includes(a.status)).length;
    const applicationField = (label, value) => `<div class="pickup-detail"><small>${esc(label)}</small><b>${esc(value || '—')}</b></div>`;
    const applicationCard = a => `<article class="box pickup-application-card pickup-admin-application">
@@ -1008,12 +1038,39 @@ async function pickupPointAdminView(){
      ${a.reviewer_notes ? `<p class="pickup-admin-notes"><b>${t('pickup.reviewerNotes')}</b><br>${esc(a.reviewer_notes)}</p>` : ''}${a.applicant_message ? `<p class="pickup-admin-message"><b>${t('pickup.applicantMessage')}</b><br>${esc(a.applicant_message)}</p>` : ''}
      ${a.status !== 'approved' ? `<div class="pickup-admin-actions">${['submitted','under_review','information_required'].includes(a.status) ? `<form data-form="pickupApprove" data-id="${a.id}"><button class="primary" type="submit">${t('pickup.approve')}</button></form>` : ''}<form class="pickup-review-form" data-form="pickupReview" data-id="${a.id}"><div class="grid2"><label>${t('pickup.reviewAction')}<select name="status"><option value="under_review">${t('pickup.markReview')}</option><option value="information_required">${t('pickup.requestInfo')}</option><option value="rejected">${t('pickup.reject')}</option></select></label><label>${t('pickup.message')}<input name="message" maxlength="2000" placeholder="${t('pickup.messagePlaceholder')}" required></label></div><label>${t('pickup.internalNotes')}<textarea name="notes" maxlength="4000" rows="2" placeholder="${t('pickup.internalNotesPlaceholder')}"></textarea></label><button type="submit">${t('pickup.saveReview')}</button></form></div>` : ''}
    </article>`;
-   return `<section class="box pickup-admin-summary"><p class="eyebrow">${icon('store',16)}${t('pickup.network')}</p><div class="pickup-admin-heading"><div><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.adminIntro')}</p></div><span class="badge">${d.applications.length} ${t('pickup.totalApplications')}</span></div><div class="grid3"><article><b>${pending}</b><small>${t('pickup.needsReview')}</small></article><article><b>${d.applications.filter(a=>a.status==='approved').length}</b><small>${t('pickup.approvedApplications')}</small></article><article><b>${d.stations.filter(s=>s.status==='active').length}</b><small>${t('pickup.activeStations')}</small></article></div></section><section class="pickup-admin-applications"><div class="row"><div><p class="eyebrow">${t('pickup.inbox')}</p><h2>${t('pickup.application')} · ${t('pickup.network')}</h2></div><small>${d.applications.length ? t('pickup.newestFirst') : t('pickup.noSubmissions')}</small></div><div class="pickup-admin-application-list">${d.applications.map(applicationCard).join('') || `<div class="box pickup-empty-state"><span>${icon('store',30)}</span><h3>${t('pickup.noApplications')}</h3><p class="muted">${t('pickup.noApplicationsHint')}</p></div>`}</div></section><section class="box pickup-admin-stations"><div class="row"><div><p class="eyebrow">${t('pickup.approvedNetwork')}</p><h2>${t('pickup.activeStations')}</h2></div><small>${d.stations.length} ${t('pickup.stationCount')}</small></div><div class="stack">${d.stations.filter(s=>s.status==='active').map(s=>`<div class="row"><span><b>${esc(s.station_name)}</b><small>${esc(s.station_reference)} · ${esc([s.physical_address,s.town,s.county].filter(Boolean).join(', '))}</small></span><span class="badge ok">${s.accepting_orders?t('pickup.acceptingOrders'):t('pickup.unavailable')}</span></div>`).join('') || `<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
+   const ruleByKey=new Map((c.rules||[]).map(rule=>[`${rule.pickup_point_id}:${rule.product_id}`,rule]));
+   const accruedByPoint=new Map(), settledByPoint=new Map();
+   for(const entry of (c.entries||[])) if(entry.status==='accrued') accruedByPoint.set(String(entry.pickup_point_id),(accruedByPoint.get(String(entry.pickup_point_id))||0)+Number(entry.commission_amount_kes||0));
+   for(const entry of (c.settlements||[])) settledByPoint.set(String(entry.pickup_point_id),(settledByPoint.get(String(entry.pickup_point_id))||0)+Number(entry.amount_kes||0));
+   const commissionRules=(c.stations||d.stations||[]).filter(station=>station.status!=='inactive').map(station=>`<section class="pickup-commission-station"><header class="row"><div><h3>${esc(station.station_name)}</h3><small>${esc(station.station_reference||'')}</small></div><div class="pickup-commission-balance"><b>${money(accruedByPoint.get(String(station.id))||0)}</b><small>${t('pickup.accruedCommission')}</small><small>${t('pickup.totalSettled')}: ${money(settledByPoint.get(String(station.id))||0)}</small></div></header><div class="pickup-commission-rule-list">${(c.products||[]).map(product=>{const rule=ruleByKey.get(`${station.id}:${product.id}`),name=product[`name_${lang}`]||product.name_en;return `<form class="pickup-commission-rule" data-form="pickupCommissionRule" data-point-id="${station.id}" data-product-id="${product.id}"><b>${esc(name)}</b><select name="rateType" aria-label="${t('pickup.commissionType')}"><option value="percentage" ${rule?.rate_type==='percentage'||!rule?'selected':''}>${t('pickup.percentage')}</option><option value="fixed_per_unit" ${rule?.rate_type==='fixed_per_unit'?'selected':''}>${t('pickup.fixedPerUnit')}</option></select><label><span>${t('pickup.rate')}</span><input name="rateValue" type="number" min="0" step="0.01" value="${rule?.rate_value??''}" placeholder="0"></label><label class="pickup-rule-active"><input name="active" type="checkbox" ${rule?.active!==false?'checked':''}>${t('pickup.ruleActive')}</label><button class="primary" type="submit">${t('admin.save')}</button></form>`;}).join('')||`<p class="muted">${t('pickup.noProductsForCommission')}</p>`}</div></section>`).join('');
+   const commissionSection=`<section class="box pickup-admin-commissions"><div class="row"><div><p class="eyebrow">${t('pickup.commissions')}</p><h2>${t('pickup.commissionRules')}</h2><p class="muted">${t('pickup.commissionAdminIntro')}</p></div><button type="button" class="primary" data-act="settlePickupCommissions">${t('pickup.settleDue')}</button></div><div class="pickup-commission-stations">${commissionRules||`<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
+   return `<section class="box pickup-admin-summary"><p class="eyebrow">${icon('store',16)}${t('pickup.network')}</p><div class="pickup-admin-heading"><div><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.adminIntro')}</p></div><span class="badge">${d.applications.length} ${t('pickup.totalApplications')}</span></div><div class="grid3"><article><b>${pending}</b><small>${t('pickup.needsReview')}</small></article><article><b>${d.applications.filter(a=>a.status==='approved').length}</b><small>${t('pickup.approvedApplications')}</small></article><article><b>${d.stations.filter(s=>s.status==='active').length}</b><small>${t('pickup.activeStations')}</small></article></div></section>${commissionSection}<section class="pickup-admin-applications"><div class="row"><div><p class="eyebrow">${t('pickup.inbox')}</p><h2>${t('pickup.application')} · ${t('pickup.network')}</h2></div><small>${d.applications.length ? t('pickup.newestFirst') : t('pickup.noSubmissions')}</small></div><div class="pickup-admin-application-list">${d.applications.map(applicationCard).join('') || `<div class="box pickup-empty-state"><span>${icon('store',30)}</span><h3>${t('pickup.noApplications')}</h3><p class="muted">${t('pickup.noApplicationsHint')}</p></div>`}</div></section><section class="box pickup-admin-stations"><div class="row"><div><p class="eyebrow">${t('pickup.approvedNetwork')}</p><h2>${t('pickup.activeStations')}</h2></div><small>${d.stations.length} ${t('pickup.stationCount')}</small></div><div class="stack">${d.stations.filter(s=>s.status==='active').map(s=>`<div class="row"><span><b>${esc(s.station_name)}</b><small>${esc(s.station_reference)} · ${esc([s.physical_address,s.town,s.county].filter(Boolean).join(', '))}</small></span><span class="badge ok">${s.accepting_orders?t('pickup.acceptingOrders'):t('pickup.unavailable')}</span></div>`).join('') || `<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
  } catch { const d=await api('GET','/api/admin/distributors');return `<section class="box"><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.migrationRequired')}</p><pre class="distributor-copy">${esc(JSON.stringify(d.applications || [],null,2))}</pre></section>`; }
 }
 async function pickupPointDashboardView(){
- const data=await api('GET','/api/pickup-point/dashboard');const station=data.stations[0];
- return `<section class="pickup-dashboard"><header class="pickup-dashboard-head"><div><p class="eyebrow">${icon('store',16)}${t('pickup.operator')}</p><h1>${esc(station.station_name)}</h1><p class="muted">${esc(station.station_reference)} · ${esc([station.town,station.county].filter(Boolean).join(', '))}</p></div><span class="badge ok">${station.status}</span></header><div class="grid3 pickup-metrics"><article class="box"><b>${data.inventory.reduce((n,row)=>n+Math.max(0,Number(row.available_quantity||0)),0)}</b><small>${t('pickup.availableUnits')}</small></article><article class="box"><b>${data.deliveries.filter(row=>['dispatched','in_transit','received'].includes(row.status)).length}</b><small>${t('pickup.incomingDeliveries')}</small></article><article class="box"><b>${data.requests.filter(row=>['pending','under_review'].includes(row.status)).length}</b><small>${t('pickup.openRequests')}</small></article></div><section class="box"><div class="row"><h2>${t('pickup.inventory')}</h2><small>${t('pickup.ledgerBalance')}</small></div><div class="stack">${data.inventory.map(row=>`<div class="row"><span><b>${t('pickup.variantId')} #${row.variant_id}</b><small>${t('pickup.availableUnits')} ${row.available_quantity} · ${t('cart.reserved')} ${row.reserved_quantity}</small></span><span class="badge ${Number(row.available_quantity)<=Number(row.reorder_threshold)?'off':'ok'}">${Number(row.available_quantity)<=Number(row.reorder_threshold)?t('pickup.lowStock'):t('pickup.inStock')}</span></div>`).join('')||`<p class="muted">${t('pickup.noReceivedStock')}</p>`}</div></section><section class="box"><h2>${t('pickup.replenishment')}</h2><form class="form" data-form="pickupStockRequest"><input type="hidden" name="stationId" value="${station.id}"><label>${t('pickup.variantId')}<input name="variantId" type="number" min="1" required></label><label>${t('pickup.quantity')}<input name="quantity" type="number" min="1" required></label><label>${t('pickup.reason')}<textarea name="reason" maxlength="1000" required></textarea></label><button class="primary">${t('pickup.submitRequest')}</button></form></section></section>`;
+ const data=await api('GET','/api/pickup-point/dashboard');
+ const stations=Array.isArray(data.stations)?data.stations:[], inventory=Array.isArray(data.inventory)?data.inventory:[], deliveries=Array.isArray(data.deliveries)?data.deliveries:[], requests=Array.isArray(data.requests)?data.requests:[];
+ const deliveryLinesById=new Map();for(const line of (data.deliveryLines||[])){const lines=deliveryLinesById.get(String(line.delivery_id))||[];lines.push(line);deliveryLinesById.set(String(line.delivery_id),lines);}
+ const stationById=new Map(stations.map(station=>[String(station.id),station]));
+ const orderById=new Map((data.orders||[]).map(order=>[String(order.id),order]));
+ const customerById=new Map((data.customers||[]).map(customer=>[String(customer.id),customer]));
+ const variantInfo=variantId=>{for(const product of state.products){const variant=(product.variants||[]).find(item=>String(item.id)===String(variantId));if(variant)return {product,variant};}return null;};
+ const statusLabel=(prefix,status)=>{const key=`${prefix}.${status}`,label=t(key);return label===key?String(status||'—').replaceAll('_',' '):label;};
+ const stationTitle=stations.length===1?stations[0].station_name:t('pickup.stationCountLabel',{n:stations.length});
+ const activeDeliveries=deliveries.filter(row=>!['collected','cancelled','returned'].includes(row.status));
+ const readyDeliveries=deliveries.filter(row=>row.status==='ready_for_collection');
+ const lowStock=inventory.filter(row=>Number(row.available_quantity||0)<=Number(row.reorder_threshold||0)).length;
+ const stationCards=stations.map(station=>`<article class="pickup-station-card"><div><p class="eyebrow">${t('pickup.station')}</p><h3>${esc(station.station_name)}</h3><small>${esc(station.station_reference)}</small></div><span class="badge ${station.status==='active'?'ok':'off'}">${esc(t('pickup.stationStatus.'+station.status))}</span><p>${esc([station.physical_address,station.building_unit,station.neighbourhood,station.town,station.county].filter(Boolean).join(', ')||'—')}</p><small>${esc([station.operating_days,[station.opening_time,station.closing_time].filter(Boolean).join('–')].filter(Boolean).join(' · ')||t('pickup.hoursNotSet'))}</small></article>`).join('');
+ const inventoryRows=inventory.map(row=>{const info=variantInfo(row.variant_id),station=stationById.get(String(row.pickup_point_id));const available=Number(row.available_quantity||0);return `<div class="pickup-ops-row"><span><b>${esc(info?`${info.product.name} · ${info.variant.label}`:`${t('pickup.variantId')} #${row.variant_id}`)}</b><small>${esc(station?.station_name||'')} · ${t('pickup.availableUnits')} ${available} · ${t('cart.reserved')} ${Number(row.reserved_quantity||0)}</small></span><span class="badge ${available<=Number(row.reorder_threshold||0)?'off':'ok'}">${available<=Number(row.reorder_threshold||0)?t('pickup.lowStock'):t('pickup.inStock')}</span></div>`;}).join('')||`<p class="muted">${t('pickup.noReceivedStock')}</p>`;
+ const deliveryRows=deliveries.map(row=>{const order=orderById.get(String(row.order_id)),customer=order?customerById.get(String(order.user_id)):null,station=stationById.get(String(row.station_id)),lines=deliveryLinesById.get(String(row.id))||[],lineSummary=lines.map(line=>{const info=variantInfo(line.variant_id);return info?`${info.product.name} · ${info.variant.label} × ${line.expected_quantity}`:`${t('pickup.variantId')} #${line.variant_id} × ${line.expected_quantity}`;}).join(' · ');return `<article class="pickup-delivery-row"><div><b>${esc(row.dispatch_reference||`#${row.id}`)}</b><small>${esc(station?.station_name||'')} · ${row.created_at?esc(when(row.created_at)):''}</small></div><div><b>${esc(customer?.name||t('pickup.customerOrder'))}</b><small>${esc(customer?.phone||'')}${order?.id?` · ${t('pickup.orderNumber')} #${order.id}`:''}</small></div><span class="badge ${['ready_for_collection','received'].includes(row.status)?'ok':row.status==='cancelled'?'off':''}">${esc(statusLabel('pickup.deliveryStatus',row.status))}</span><small>${lineSummary?esc(lineSummary)+' · ':''}${t('pickup.receivedQuantity')}: ${Number(row.received_quantity||0)} / ${Number(row.expected_quantity||0)}</small></article>`;}).join('')||`<p class="muted">${t('pickup.noDeliveries')}</p>`;
+ const requestRows=requests.map(row=>{const info=variantInfo(row.variant_id),station=stationById.get(String(row.station_id));return `<div class="pickup-ops-row"><span><b>${esc(info?`${info.product.name} · ${info.variant.label}`:`${t('pickup.variantId')} #${row.variant_id}`)}</b><small>${esc(station?.station_name||'')} · ${t('pickup.quantity')}: ${Number(row.requested_quantity||0)}${row.reason?` · ${esc(row.reason)}`:''}</small></span><span class="badge ${['approved','dispatched','received'].includes(row.status)?'ok':row.status==='rejected'?'off':''}">${esc(statusLabel('pickup.requestStatus',row.status))}</span></div>`;}).join('')||`<p class="muted">${t('pickup.noRequests')}</p>`;
+ const commissionEntries=Array.isArray(data.commissionEntries)?data.commissionEntries:[],commissionSettlements=Array.isArray(data.commissionSettlements)?data.commissionSettlements:[];
+ const accruedCommission=commissionEntries.filter(entry=>entry.status==='accrued').reduce((sum,entry)=>sum+Number(entry.commission_amount_kes||0),0),settledCommission=commissionSettlements.reduce((sum,entry)=>sum+Number(entry.amount_kes||0),0);
+ const commissionRows=commissionEntries.filter(entry=>entry.status==='accrued').map(entry=>{const info=variantInfo(entry.variant_id),station=stationById.get(String(entry.pickup_point_id)),rate=entry.rate_type==='percentage'?`${entry.rate_value}%`:money(entry.rate_value)+' / '+t('pickup.units');return `<div class="pickup-ops-row"><span><b>${esc(info?`${info.product.name} · ${info.variant.label}`:`${t('pickup.variantId')} #${entry.variant_id}`)}</b><small>${esc(station?.station_name||'')} · ${t('pickup.orderNumber')} #${entry.order_id} · ${Number(entry.quantity||0)} ${t('pickup.units')} · ${esc(rate)}</small></span><strong>${money(entry.commission_amount_kes)}</strong></div>`;}).join('')||`<p class="muted">${t('pickup.noAccruedCommission')}</p>`;
+ const settlementRows=commissionSettlements.slice(0,6).map(entry=>`<div class="pickup-ops-row"><span><b>${esc(entry.period_start)} – ${esc(entry.period_end)}</b><small>${entry.settled_at?esc(when(entry.settled_at)):''}</small></span><strong>${money(entry.amount_kes)}</strong></div>`).join('')||`<p class="muted">${t('pickup.noSettlements')}</p>`;
+ const stationOptions=stations.map(station=>`<option value="${station.id}">${esc(station.station_name)}</option>`).join('');
+ const variantOptions=state.products.flatMap(product=>(product.variants||[]).map(variant=>`<option value="${variant.id}">${esc(product.name)} · ${esc(variant.groupName||'')} · ${esc(variant.label)}</option>`)).join('');
+ return `<section class="pickup-dashboard"><header class="pickup-dashboard-head"><div><p class="eyebrow">${icon('store',16)}${t('pickup.operator')}</p><h1>${esc(stationTitle)}</h1><p class="muted">${t('pickup.dashboardIntro')}</p></div><div class="pickup-dashboard-actions"><span class="badge ok">${t('pickup.accountRole')}</span><button type="button" class="ghost" data-act="logout">${icon('logout',16)}${t('nav.logout')}</button></div></header><div class="grid3 pickup-metrics"><article class="box"><b>${inventory.reduce((n,row)=>n+Math.max(0,Number(row.available_quantity||0)),0)}</b><small>${t('pickup.availableUnits')}</small></article><article class="box"><b>${activeDeliveries.length}</b><small>${t('pickup.incomingDeliveries')}</small></article><article class="box"><b>${readyDeliveries.length}</b><small>${t('pickup.readyCollections')}</small></article><article class="box"><b>${requests.filter(row=>['pending','under_review'].includes(row.status)).length}</b><small>${t('pickup.openRequests')}</small></article><article class="box"><b>${lowStock}</b><small>${t('pickup.lowStockItems')}</small></article><article class="box pickup-commission-metric"><b>${money(accruedCommission)}</b><small>${t('pickup.accruedCommission')}</small></article></div><section class="pickup-station-grid">${stationCards}</section><section class="box pickup-commission-panel"><div class="row"><div><p class="eyebrow">${t('pickup.commissions')}</p><h2>${t('pickup.accruedCommission')}</h2></div><span class="badge ${accruedCommission?'ok':'off'}">${accruedCommission? t('pickup.awaitingMonday'):t('pickup.noAccruedCommission')}</span></div><p class="muted">${t('pickup.commissionExplanation')}</p><div class="pickup-dashboard-columns"><div class="pickup-ops-list">${commissionRows}</div><div><h3>${t('pickup.settlementHistory')}</h3><div class="pickup-ops-list">${settlementRows}</div>${settledCommission?`<small class="muted">${t('pickup.totalSettled')}: ${money(settledCommission)}</small>`:''}</div></div></section><div class="pickup-dashboard-columns"><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.stockControl')}</p><h2>${t('pickup.inventory')}</h2></div><small>${t('pickup.ledgerBalance')}</small></div><div class="pickup-ops-list">${inventoryRows}</div></section><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.dispatch')}</p><h2>${t('pickup.deliveries')}</h2></div><small>${deliveries.length} ${t('pickup.deliveryRecords')}</small></div><div class="pickup-delivery-list">${deliveryRows}</div></section></div><section class="pickup-dashboard-columns"><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.replenishment')}</p><h2>${t('pickup.stockRequests')}</h2></div></div><div class="pickup-ops-list">${requestRows}</div></section><section class="box"><h2>${t('pickup.requestReplenishment')}</h2><p class="muted">${t('pickup.replenishmentHint')}</p><form class="form" data-form="pickupStockRequest"><label>${t('pickup.station')}<select name="stationId" required>${stationOptions}</select></label><label>${t('pickup.variantId')}<select name="variantId" required><option value="">${t('pickup.chooseVariant')}</option>${variantOptions}</select></label><label>${t('pickup.quantity')}<input name="quantity" type="number" min="1" required></label><label>${t('pickup.reason')}<textarea name="reason" maxlength="1000" required></textarea></label><button class="primary">${t('pickup.submitRequest')}</button></form></section></div></section>`;
 }
 
 async function adminLocations() {
@@ -1151,6 +1208,7 @@ async function adminShowroom(){
 // ---------- actions ----------
 const ACTIONS = {
   async logout(){try{await api('POST','/api/auth/logout');state.user=null;claimKeys={};checkoutKey=null;location.hash='#/home';render();}catch(e){fail(e);}},
+  async settlePickupCommissions(){if(!confirm(t('pickup.settleConfirm')))return;try{const result=await api('POST','/api/admin/pickup-commissions/settle',{});toast(result.settlements?.length?t('pickup.settledSuccess'):t('pickup.noDueSettlements'));await render();}catch(e){fail(e);}},
   async cancelOrder(id){if(!confirm(t('order.cancelAsk')))return;try{await api('PATCH',`/api/orders/${id}`,{cancel:true});render();}catch(e){fail(e);}},
   async adminStatus(id,el){if(!confirm(t('admin.confirmChange')))return;try{await api('PATCH',`/api/admin/orders/${id}`,{status:el.dataset.status});render();}catch(e){fail(e);}},
   viewProduct(id,el) {
@@ -1610,6 +1668,7 @@ FORMS.distributorReview=async f=>{try{await api('PATCH',`/api/admin/distributor-
 FORMS.pickupApprove=async f=>{try{await api('POST',`/api/admin/pickup-point-applications/${f.dataset.id}/approve`,{});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
 FORMS.pickupReview=async f=>{try{await api('PATCH',`/api/admin/pickup-point-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
 FORMS.pickupStockRequest=async f=>{try{await api('POST','/api/pickup-point/stock-requests',{stationId:+f.stationId.value,variantId:+f.variantId.value,quantity:+f.quantity.value,reason:f.reason.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
+FORMS.pickupCommissionRule=async f=>{try{await api('PUT','/api/admin/pickup-commissions/rules',{pickupPointId:+f.dataset.pointId,productId:+f.dataset.productId,rateType:f.rateType.value,rateValue:Number(f.rateValue.value),active:f.active.checked});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
 
 ACTIONS.capturePickupGps=(_,el)=>{const f=el.form,status=f.querySelector('[data-gps-status]'),preview=f.querySelector('[data-gps-preview]');if(!navigator.geolocation){status.textContent=t('pickup.locationUnsupported');return;}status.textContent=t('pickup.locationRequesting');el.disabled=true;navigator.geolocation.getCurrentPosition(position=>{f.elements.latitude.value=position.coords.latitude.toFixed(7);f.elements.longitude.value=position.coords.longitude.toFixed(7);f.elements.locationAccuracy.value=Number(position.coords.accuracy||0).toFixed(1);status.textContent=t('pickup.locationCaptured',{lat:f.elements.latitude.value,lon:f.elements.longitude.value});preview.textContent=t('pickup.locationAccuracy',{accuracy:f.elements.locationAccuracy.value});el.disabled=false;},()=>{status.textContent=t('pickup.locationFailed');el.disabled=false;},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
 document.addEventListener('click',e=>{const step=e.target.closest('[data-pickup-step]');if(step){const form=step.form;form.querySelectorAll('[data-pickup-step]').forEach(button=>button.setAttribute('aria-selected',String(button===step)));form.querySelectorAll('[data-pickup-step-panel]').forEach(panel=>panel.hidden=panel.dataset.pickupStepPanel!==step.dataset.pickupStep);return;}const next=e.target.closest('[data-pickup-next],[data-pickup-prev]');if(!next)return;const form=next.form,steps=[...form.querySelectorAll('[data-pickup-step]')],current=Math.max(0,steps.findIndex(button=>button.getAttribute('aria-selected')==='true')),direction=next.hasAttribute('data-pickup-next')?1:-1;steps[Math.min(steps.length-1,Math.max(0,current+direction))]?.click();});
@@ -1760,6 +1819,7 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('change',e=>{
+  if(e.target.matches('[name="pickupLocationId"]')){const form=e.target.form;form?.querySelectorAll('[data-pickup-map-select]').forEach(marker=>{const selected=String(marker.dataset.pickupMapSelect)===String(e.target.value);marker.classList.toggle('selected',selected);marker.setAttribute('aria-pressed',String(selected));});}
   if(e.target.id==='category'){
     category=e.target.value;
     const route = category === 'all' ? '#/shop' : `#/shop?category=${encodeURIComponent(category)}`;
@@ -1812,6 +1872,7 @@ document.addEventListener('change',e=>{
     }
   }
 });
+document.addEventListener('click',e=>{const marker=e.target.closest('[data-pickup-map-select]');if(!marker)return;const form=marker.closest('form'),radio=[...(form?.querySelectorAll('input[name="pickupLocationId"]')||[])].find(input=>String(input.value)===String(marker.dataset.pickupMapSelect));if(radio){radio.checked=true;radio.dispatchEvent(new Event('change',{bubbles:true}));}});
 document.addEventListener('error', e => {
   const image = e.target;
   if (!(image instanceof HTMLImageElement) || !image.matches('[data-product-image]')) return;
@@ -1852,7 +1913,7 @@ window.addEventListener('hashchange', () => {
   }
   // Keep the first paint fast; cache the remaining languages without blocking it.
   Promise.all(['en','sw','zh'].filter(locale => !I18N[locale]).map(loadLang)).catch(() => {});
-  if (!location.hash) location.hash = state.user?.role === 'admin' ? '#/admin' : '#/home';
+  if (!location.hash) location.hash = landingRouteFor(state.user);
   scrollToPageTop();
   render().catch(error => {
     const app = document.getElementById('app');
