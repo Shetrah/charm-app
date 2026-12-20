@@ -523,6 +523,33 @@ function publicFooter() {
   </div></footer>`;
 }
 
+function pickupMapMarkup(pickupLocations, mappedLocations) {
+  if (!mappedLocations.length) return `<div class="pickup-map-unavailable">${icon('info',17)}<span>${t('checkout.mapUnavailable')}</span></div>`;
+  const latitudes = mappedLocations.map(location => location.latitude), longitudes = mappedLocations.map(location => location.longitude);
+  const centerLat = (Math.min(...latitudes) + Math.max(...latitudes)) / 2, centerLon = (Math.min(...longitudes) + Math.max(...longitudes)) / 2;
+  const spanLon = Math.max(0.001, Math.max(...longitudes) - Math.min(...longitudes));
+  let zoom = 15;
+  while (zoom > 5 && spanLon > (360 / 2 ** zoom) * 2.2) zoom--;
+  while (zoom < 18 && spanLon < (360 / 2 ** (zoom + 1)) * 0.9) zoom++;
+  const n = 2 ** zoom, worldX = lon => ((lon + 180) / 360) * n * 256;
+  const worldY = lat => ((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2) * n * 256;
+  const centerX = worldX(centerLon), centerY = worldY(centerLat), centerTileX = Math.floor(centerX / 256), centerTileY = Math.floor(centerY / 256);
+  const tiles = [];
+  for (let tileY = centerTileY - 1; tileY <= centerTileY + 1; tileY++) {
+    for (let tileX = centerTileX - 1; tileX <= centerTileX + 1; tileX++) {
+      const wrappedX = ((tileX % n) + n) % n;
+      tiles.push(`<img class="pickup-map-tile" src="https://tile.openstreetmap.org/${zoom}/${wrappedX}/${tileY}.png" alt="" loading="eager" decoding="async" style="left:calc(50% + ${tileX * 256 - centerX}px);top:calc(50% + ${tileY * 256 - centerY}px)">`);
+    }
+  }
+  const markers = mappedLocations.map(location => {
+    const left = worldX(location.longitude) - centerX, top = worldY(location.latitude) - centerY;
+    const selected = String(pickupLocations[0]?.id) === String(location.id);
+    return `<button type="button" class="pickup-map-marker ${selected ? 'selected' : ''}" data-pickup-map-select="${location.id}" style="left:calc(50% + ${left.toFixed(2)}px);top:calc(50% + ${top.toFixed(2)}px)" title="${esc(location.name)}" aria-label="${esc(location.name)}" aria-pressed="${selected}">${icon('store',17)}</button>`;
+  }).join('');
+  const mapLink = `https://www.openstreetmap.org/?mlat=${centerLat.toFixed(6)}&mlon=${centerLon.toFixed(6)}#map=${zoom}/${centerLat.toFixed(6)}/${centerLon.toFixed(6)}`;
+  return `<div class="pickup-map-section"><div class="pickup-map-heading"><b>${t('checkout.mapTitle')}</b><small>${t('checkout.mapHint')}</small></div><div class="pickup-map" role="group" aria-label="${t('checkout.mapTitle')}"><div class="pickup-map-stage">${tiles.join('')}</div><div class="pickup-map-markers">${markers}</div><a class="pickup-map-attribution" href="${mapLink}" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div></div>`;
+}
+
 // ---------- cart ----------
 function cartView() {
   if (!state.cart.length) return `<section class="cart-empty box"><span>${icon('cart', 34)}</span><h1>${t('cart.empty')}</h1><p>${t('cart.emptyHint')}</p><a class="btn primary" href="#/shop">${t('cart.browse')}${icon('arrowRight',17)}</a></section>`;
@@ -568,14 +595,7 @@ function cartView() {
     ? pickupLocations.map(location => `<label class="fulfillment-location-card"><input type="radio" name="pickupLocationId" value="${location.id}" ${pickupDefault && pickupLocations[0].id === location.id ? 'checked' : ''} required><span><b>${esc(location.name)}</b><small>${esc(location.address || t('checkout.locationReady'))}</small><em>${t('checkout.authorizedVendor')}</em></span></label>`).join('')
     : `<div class="fulfillment-empty">${icon('info',17)}<span>${t('checkout.noPickupLocations')}</span></div>`;
   const mappedLocations = pickupLocations.map(location => ({ ...location, latitude: Number(location.latitude), longitude: Number(location.longitude) })).filter(location => Number.isFinite(location.latitude) && Number.isFinite(location.longitude));
-  const mapMarkup = mappedLocations.length ? (() => {
-    const latitudes = mappedLocations.map(location => location.latitude), longitudes = mappedLocations.map(location => location.longitude);
-    const latPad = Math.max(0.01, (Math.max(...latitudes) - Math.min(...latitudes)) * 0.25), lonPad = Math.max(0.01, (Math.max(...longitudes) - Math.min(...longitudes)) * 0.25);
-    const minLat = Math.min(...latitudes) - latPad, maxLat = Math.max(...latitudes) + latPad, minLon = Math.min(...longitudes) - lonPad, maxLon = Math.max(...longitudes) + lonPad;
-    const latSpan = Math.max(0.0001, maxLat - minLat), lonSpan = Math.max(0.0001, maxLon - minLon);
-    const markers = mappedLocations.map(location => { const left = ((location.longitude - minLon) / lonSpan) * 100, top = (1 - ((location.latitude - minLat) / latSpan)) * 100, selected = String(pickupLocations[0]?.id) === String(location.id); return `<button type="button" class="pickup-map-marker ${selected ? 'selected' : ''}" data-pickup-map-select="${location.id}" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%" title="${esc(location.name)}" aria-label="${esc(location.name)}" aria-pressed="${selected}">${icon('store',17)}</button>`; }).join('');
-    return `<div class="pickup-map-section"><div class="pickup-map-heading"><b>${t('checkout.mapTitle')}</b><small>${t('checkout.mapHint')}</small></div><div class="pickup-map" role="group" aria-label="${t('checkout.mapTitle')}"><iframe title="${t('checkout.mapTitle')}" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${minLon},${minLat},${maxLon},${maxLat}&layer=mapnik"></iframe><div class="pickup-map-markers">${markers}</div></div></div>`;
-  })() : `<div class="pickup-map-unavailable">${icon('info',17)}<span>${t('checkout.mapUnavailable')}</span></div>`;
+  const mapMarkup = pickupMapMarkup(pickupLocations, mappedLocations);
   return `<div class="cart-page">
     <header class="cart-page-heading"><div><p class="eyebrow">${icon('cart',15)}${t('cart.eyebrow')}</p><h1>${t('cart.title')}</h1><p>${t('cart.pageIntro')}</p></div><a class="cart-continue" href="#/shop">${icon('arrowRight',16)}${t('cart.continueShopping')}</a></header>
     <div class="cart-checkout-layout">
