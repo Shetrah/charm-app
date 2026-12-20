@@ -236,6 +236,39 @@ async function createApp() {
     ]);
     res.json({ stations, inventory: checkDb(inventory), deliveries: checkDb(deliveries), requests: checkDb(requests) });
   }));
+  app.get('/api/pickup-point/application', requireUser, handle(async (req, res) => {
+    const [application, agreement] = await Promise.all([
+      db.from('pickup_point_applications').select('*').eq('applicant_user_id', req.user.id).order('id', { ascending: false }).limit(1).maybeSingle(),
+      db.from('pickup_point_agreements').select('id,title,version,content,effective_date').eq('status', 'published').order('effective_date', { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    res.json({ application: checkDb(application), activeAgreement: checkDb(agreement) });
+  }));
+  app.put('/api/pickup-point/application', requireUser, handle(async (req, res) => {
+    const body = req.body || {}, submit = body.submit === true;
+    const text = (key, max) => typeof body[key] === 'string' && body[key].trim().length <= max ? body[key].trim() : '';
+    const applicantType = body.applicantType === 'business' ? 'business' : 'individual';
+    const latitude = body.latitude === '' || body.latitude == null ? null : Number(body.latitude);
+    const longitude = body.longitude === '' || body.longitude == null ? null : Number(body.longitude);
+    const accuracy = body.locationAccuracy === '' || body.locationAccuracy == null ? null : Number(body.locationAccuracy);
+    const consents = body.consents && typeof body.consents === 'object' ? body.consents : {};
+    const requiredConsents = ['responsibility','handling','accountability','verification','evidence','discrepancies','replenishment','privacy','suspension','policies'];
+    if ((latitude != null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) || (longitude != null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) || (accuracy != null && (!Number.isFinite(accuracy) || accuracy < 0))) throw new RuleError('invalid_input');
+    const [existingResult, agreementResult] = await Promise.all([
+      db.from('pickup_point_applications').select('*').eq('applicant_user_id', req.user.id).order('id', { ascending: false }).limit(1).maybeSingle(),
+      db.from('pickup_point_agreements').select('id').eq('status', 'published').order('effective_date', { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const existing = checkDb(existingResult), agreement = checkDb(agreementResult);
+    if (existing?.status === 'approved') throw new RuleError('invalid_transition');
+    const reapplying = submit && existing && ['rejected','information_required','withdrawn'].includes(existing.status);
+    if (submit && (!agreement || !requiredConsents.every(key => consents[key] === true) || !text('applicantName', 150) || !text('applicantPhone', 40) || !text('applicantIdentifier', 80) || !text('proposedStationName', 150) || !text('physicalAddress', 500) || !text('county', 100) || !text('town', 100) || latitude == null || longitude == null)) throw new RuleError('invalid_input');
+    const row = {
+      applicant_user_id: req.user.id, applicant_type: applicantType, applicant_name: text('applicantName', 150), applicant_phone: text('applicantPhone', 40), applicant_alt_phone: text('applicantAltPhone', 40), applicant_identifier: text('applicantIdentifier', 80), applicant_email: req.user.email || '',
+      business_name: text('businessName', 180), business_registration_number: text('businessRegistrationNumber', 100), business_contact_name: text('businessContactName', 150), business_phone: text('businessPhone', 40), proposed_station_name: text('proposedStationName', 150), station_description: text('stationDescription', 2000), physical_address: text('physicalAddress', 500), county: text('county', 100), town: text('town', 100), neighbourhood: text('neighbourhood', 150), building_unit: text('buildingUnit', 100), operating_days: text('operatingDays', 200), opening_time: text('openingTime', 20), closing_time: text('closingTime', 20), alternative_contact: text('alternativeContact', 150), station_phone: text('stationPhone', 40), station_email: text('stationEmail', 254), latitude, longitude, location_accuracy: accuracy, gps_captured_at: latitude == null ? null : new Date().toISOString(), operational_information: { ...(body.operationalInformation && typeof body.operationalInformation === 'object' ? body.operationalInformation : {}), consents }, status: submit ? 'submitted' : 'draft', submitted_at: submit ? new Date().toISOString() : existing?.submitted_at || null, updated_at: new Date().toISOString(), applicant_message: reapplying ? '' : existing?.applicant_message || '', reviewer_id: reapplying ? null : existing?.reviewer_id || null, reviewer_notes: reapplying ? '' : existing?.reviewer_notes || '', rejection_reason: reapplying ? '' : existing?.rejection_reason || '', reviewed_at: reapplying ? null : existing?.reviewed_at || null,
+    };
+    const saved = existing ? checkDb(await db.from('pickup_point_applications').update(row).eq('id', existing.id).select('*').single()) : checkDb(await db.from('pickup_point_applications').insert(row).select('*').single());
+    if (submit && agreement) checkDb(await db.from('pickup_point_agreement_acceptances').upsert({ application_id: saved.id, agreement_id: agreement.id, applicant_user_id: req.user.id, accepted: true, accepted_at: new Date().toISOString() }, { onConflict: 'application_id,agreement_id' }));
+    res.json({ application: saved });
+  }));
   app.post('/api/pickup-point/stock-requests', requireUser, handle(async (req, res) => {
     const body = req.body || {}, stationId = Number(body.stationId), variantId = Number(body.variantId), quantity = Number(body.quantity);
     if (!Number.isInteger(stationId) || !Number.isInteger(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000 || typeof body.reason !== 'string' || body.reason.length > 1000) throw new RuleError('invalid_input');
@@ -257,6 +290,12 @@ async function createApp() {
   app.post('/api/admin/pickup-point-applications/:id/approve', requireAdmin, handle(async (req, res) => {
     const stationId = checkDb(await db.rpc('admin_approve_pickup_point_application', { p_admin_id: req.user.id, p_application_id: Number(req.params.id) }));
     res.status(201).json({ stationId });
+  }));
+  app.patch('/api/admin/pickup-point-applications/:id', requireAdmin, handle(async (req, res) => {
+    const status = req.body?.status;
+    if (!['under_review','information_required','rejected'].includes(status) || typeof req.body?.message !== 'string' || req.body.message.length > 2000) throw new RuleError('invalid_input');
+    checkDb(await db.from('pickup_point_applications').update({ status, reviewer_id: req.user.id, reviewer_notes: typeof req.body.notes === 'string' ? req.body.notes.slice(0, 4000) : '', applicant_message: req.body.message.trim(), rejection_reason: status === 'rejected' ? req.body.message.trim() : '', reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', Number(req.params.id)));
+    res.json({ ok: true });
   }));
 
   app.get('/api/products/:id/reviews', handle(async (req, res) => {
