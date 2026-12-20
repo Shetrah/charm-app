@@ -501,5 +501,17 @@
   "loyalty.refundConfirm": "Confirm the external payment refund has been completed. This action records the refund and reverses loyalty points; it does not send money.",
   "loyalty.refundRecorded": "Refund recorded. Complete or verify the payment-provider refund separately.",
   "common.processing": "Processing…",
-  "admin.closeMenu": "Close navigation"
+  "admin.closeMenu": "Close navigation",
+  "admin.tab.locations": "Business locations",
+  "locations.new": "New business location",
+  "locations.name": "Name",
+  "locations.address": "Address",
+  "locations.classes": "Classifications (select one or more)",
+  "locations.active": "Active business record",
+  "locations.heading": "Business locations & classifications",
+  "locations.help": "Assign multiple classifications to the same location. Classification does not authorize customer pickups, require stock investment or award commissions. These responsibilities and commercial terms must be configured separately.",
+  "locations.addClass": "Add a classification",
+  "locations.description": "Description",
+  "locations.required": "Select at least one classification.",
+  "admin.tab.distributors": "Distributors"
 }

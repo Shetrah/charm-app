@@ -501,5 +501,17 @@
   "loyalty.refundConfirm": "请确认外部付款退款已完成。此操作会记录退款并冲回积分；不会转出款项。",
   "loyalty.refundRecorded": "退款已记录。请另行通过支付服务商完成或核实退款。",
   "common.processing": "处理中…",
-  "admin.closeMenu": "关闭导航"
+  "admin.closeMenu": "关闭导航",
+  "admin.tab.locations": "Business locations",
+  "locations.new": "New business location",
+  "locations.name": "Name",
+  "locations.address": "Address",
+  "locations.classes": "Classifications (select one or more)",
+  "locations.active": "Active business record",
+  "locations.heading": "Business locations & classifications",
+  "locations.help": "Assign multiple classifications to the same location. Classification does not authorize customer pickups, require stock investment or award commissions. These responsibilities and commercial terms must be configured separately.",
+  "locations.addClass": "Add a classification",
+  "locations.description": "Description",
+  "locations.required": "Select at least one classification.",
+  "admin.tab.distributors": "Distributors"
 }

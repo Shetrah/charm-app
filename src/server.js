@@ -182,8 +182,58 @@ async function createApp() {
       db0.getSettings(db),
       db.from('loyalty_configuration').select('delivery_fee_kes').eq('singleton', true).single(),
     ]);
+    const popularity = checkDb(await db.from('product_purchase_popularity').select('*'));
+    products.forEach(p => { p.purchaseCount = popularity.find(r => r.product_id === p.id)?.purchase_count || 0; });
     const deliveryConfig = checkDb(loyaltyConfig);
     res.json({ products, settings: { ...settings, deliveryFeeKes: deliveryConfig.delivery_fee_kes }, demo });
+  }));
+
+  app.get('/api/products/:id/reviews', handle(async (req, res) => {
+    const productId = Number(req.params.id);
+    const reviews = checkDb(await db.from('product_reviews').select('id,rating,body,media,created_at').eq('product_id', productId).order('created_at', { ascending: false }).limit(50));
+    let eligible = [];
+    if (req.user) {
+      const orders = checkDb(await db.from('orders').select('id').eq('user_id', req.user.id).eq('status', 'delivered').in('payment_status', ['paid', 'free']));
+      if (orders.length) {
+        const items = checkDb(await db.from('order_items').select('order_id').eq('product_id', productId).in('order_id', orders.map(o => o.id)));
+        const existing = checkDb(await db.from('product_reviews').select('order_id').eq('user_id', req.user.id).eq('product_id', productId));
+        eligible = [...new Set(items.map(i => i.order_id))].filter(id => !existing.some(r => r.order_id === id));
+      }
+    }
+    res.json({ reviews, eligible });
+  }));
+  app.post('/api/products/:id/reviews', requireUser, handle(async (req, res) => {
+    const { orderId, rating, body, media = [] } = req.body || {};
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || !Number.isInteger(rating) || rating < 1 || rating > 5 || typeof body !== 'string' || !body.trim() || body.length > 2000 || !Array.isArray(media) || media.length > 3) throw new RuleError('invalid_input');
+    const order = checkDb(await db.from('orders').select('id').eq('id', orderId).eq('user_id', req.user.id).eq('status', 'delivered').in('payment_status', ['paid', 'free']).maybeSingle());
+    const item = checkDb(await db.from('order_items').select('id').eq('order_id', orderId).eq('product_id', productId).limit(1));
+    if (!order || !item.length) throw new RuleError('forbidden');
+    const existing = checkDb(await db.from('product_reviews').select('id').eq('order_id', orderId).eq('product_id', productId).eq('user_id', req.user.id));
+    if (existing.length) throw new RuleError('invalid_input');
+    const files = media.map(file => {
+      const match = typeof file === 'string' && file.match(/^data:(image\/(?:jpeg|png|webp)|video\/mp4);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) throw new RuleError('invalid_input');
+      const bytes = Buffer.from(match[2], 'base64');
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new RuleError('invalid_input');
+      const mime = match[1];
+      const valid = mime === 'image/jpeg' ? bytes[0] === 255 && bytes[1] === 216 : mime === 'image/png' ? bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : mime === 'image/webp' ? bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP' : bytes.toString('ascii',4,8) === 'ftyp';
+      if (!valid) throw new RuleError('invalid_input');
+      return { bytes, mime };
+    });
+    const uploaded = [];
+    try {
+      for (const file of files) {
+        const filename = `${require('node:crypto').randomUUID()}.${file.mime.split('/')[1]}`;
+        checkDb(await db.storage.from('review-media').upload(filename, file.bytes, { contentType: file.mime, cacheControl: '31536000' }));
+        uploaded.push({ path: filename, type: file.mime, url: db.storage.from('review-media').getPublicUrl(filename).data.publicUrl });
+      }
+      checkDb(await db.from('product_reviews').insert({ user_id: req.user.id, order_id: orderId, product_id: productId, rating, body: body.trim(), media: uploaded.map(({type,url}) => ({type,url})) }));
+    } catch (error) {
+      if (uploaded.length) await db.storage.from('review-media').remove(uploaded.map(f => f.path));
+      throw error;
+    }
+    res.status(201).json({ ok: true });
   }));
 
   app.post('/api/orders', requireUser, handle(async (req, res) => {
@@ -578,6 +628,69 @@ async function createApp() {
       .eq('id', id).eq('role', 'customer'));
     await audit(req.user.id, 'loyalty_customer_suspension', { userId: id, suspended: req.body.suspended });
     res.json({ ok: true });
+  }));
+
+  app.get('/api/distributor-recruitment', handle(async (req,res) => {
+    res.json(checkDb(await db.from('distributor_recruitment').select('*').eq('singleton',true).single()));
+  }));
+  app.get('/api/distributor-application', requireUser, handle(async(req,res)=>{
+    const application=checkDb(await db.from('distributor_applications').select('id,answers,status,applicant_message,created_at,updated_at').eq('user_id',req.user.id).maybeSingle());
+    const profile=checkDb(await db.from('distributor_profiles').select('code,active').eq('user_id',req.user.id).maybeSingle());
+    res.json({application,profile});
+  }));
+  app.put('/api/distributor-application',requireUser,handle(async(req,res)=>{
+    if(req.user.role!=='customer') throw new RuleError('forbidden');
+    const config=checkDb(await db.from('distributor_recruitment').select('*').eq('singleton',true).single());
+    const existing=checkDb(await db.from('distributor_applications').select('*').eq('user_id',req.user.id).maybeSingle());
+    if(!config.accepting || (existing && !['draft','information_requested'].includes(existing.status))) throw new RuleError('invalid_transition');
+    const {answers,submit=false,acceptTerms=false}=req.body||{};
+    if(!answers || typeof answers!=='object' || Array.isArray(answers) || typeof submit!=='boolean')throw new RuleError('invalid_input');
+    const cleaned={};
+    for(const q of config.questions){ const value=answers[q.id]??'';if(typeof value!=='string'||value.length>4000 || (submit && q.required && !value.trim()))throw new RuleError('invalid_input');cleaned[q.id]=value; }
+    if(submit && acceptTerms!==true)throw new RuleError('invalid_input');
+    const row={answers:cleaned,status:submit?'submitted':'draft',terms_snapshot:submit?config.terms:'',updated_at:new Date().toISOString()};
+    if(existing){const result=checkDb(await db.from('distributor_applications').update(row).eq('id',existing.id).eq('status',existing.status).select('id'));if(!result.length)throw new RuleError('invalid_transition');}
+    else checkDb(await db.from('distributor_applications').insert({...row,user_id:req.user.id}));
+    res.json({ok:true});
+  }));
+  app.get('/api/admin/distributors',requireAdmin,handle(async(req,res)=>{
+    const [config,applications,profiles]=await Promise.all([db.from('distributor_recruitment').select('*').eq('singleton',true).single(),db.from('distributor_applications').select('*').order('id',{ascending:false}),db.from('distributor_profiles').select('*')]);
+    res.json({config:checkDb(config),applications:checkDb(applications),profiles:checkDb(profiles)});
+  }));
+  app.put('/api/admin/distributor-recruitment',requireAdmin,handle(async(req,res)=>{
+    const {title,content,terms,accepting,questions}=req.body||{};
+    if(typeof title!=='string'||!title.trim()||title.length>150||typeof content!=='string'||content.length>20000||typeof terms!=='string'||terms.length>20000||typeof accepting!=='boolean'||!Array.isArray(questions)||questions.length>50)throw new RuleError('invalid_input');
+    const ids=new Set();for(const q of questions){if(!q||typeof q.id!=='string'||!/^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(q.id)||ids.has(q.id)||typeof q.label!=='string'||!q.label.trim()||q.label.length>200||typeof q.required!=='boolean')throw new RuleError('invalid_input');ids.add(q.id);}
+    checkDb(await db.from('distributor_recruitment').update({title,content,terms,accepting,questions:questions.map(({id,label,required})=>({id,label,required}))}).eq('singleton',true));res.json({ok:true});
+  }));
+  app.patch('/api/admin/distributor-applications/:id',requireAdmin,handle(async(req,res)=>{
+    const {status,message='',notes=''}=req.body||{};
+    if(!['under_verification','information_requested','approved','rejected'].includes(status)||typeof message!=='string'||message.length>4000||typeof notes!=='string'||notes.length>10000)throw new RuleError('invalid_input');
+    checkDb(await db.rpc('review_distributor_application',{p_id:Number(req.params.id),p_status:status,p_message:message,p_notes:notes}));res.json({ok:true});
+  }));
+
+  app.get('/api/admin/locations', requireAdmin, handle(async (req, res) => {
+    const [locations, classifications, assignments] = await Promise.all([
+      db.from('business_locations').select('*').order('id'),
+      db.from('location_classifications').select('*').order('id'),
+      db.from('business_location_classifications').select('*'),
+    ]);
+    res.json({ locations: checkDb(locations), classifications: checkDb(classifications), assignments: checkDb(assignments) });
+  }));
+  app.post('/api/admin/location-classifications', requireAdmin, handle(async (req, res) => {
+    const { name, description = '' } = req.body || {};
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100 || typeof description !== 'string' || description.length > 1000) throw new RuleError('invalid_input');
+    checkDb(await db.from('location_classifications').insert({ name: name.trim(), description }));
+    res.status(201).json({ ok: true });
+  }));
+  app.put('/api/admin/locations/:id', requireAdmin, handle(async (req, res) => {
+    const { name, address = '', active = false, classifications } = req.body || {};
+    const id = req.params.id === 'new' ? null : Number(req.params.id);
+    if ((id !== null && (!Number.isSafeInteger(id) || id < 1)) || typeof name !== 'string' || !name.trim() || name.trim().length > 150 || typeof address !== 'string' || address.length > 1000 || typeof active !== 'boolean' || !Array.isArray(classifications) || !classifications.length || classifications.length > 50 || classifications.some(id => !Number.isSafeInteger(id) || id < 1)) throw new RuleError('invalid_input');
+    const allowed = checkDb(await db.from('location_classifications').select('id').in('id', classifications));
+    if (classifications.some(id => !allowed.some(c => c.id === id))) throw new RuleError('invalid_input');
+    const locationId = checkDb(await db.rpc('save_business_location', { p_id: id, p_name: name, p_address: address, p_active: active, p_classes: classifications }));
+    res.json({ id: locationId });
   }));
 
   app.get('/api/admin/products', requireAdmin, handle(async (req, res) => {

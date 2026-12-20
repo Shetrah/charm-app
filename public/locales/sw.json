@@ -501,5 +501,17 @@
   "loyalty.refundConfirm": "Thibitisha kuwa marejesho ya malipo ya nje yamekamilika. Hatua hii hurekodi marejesho na kurekebisha pointi; haitumi pesa.",
   "loyalty.refundRecorded": "Marejesho yamerekodiwa. Kamilisha au thibitisha marejesho kupitia mtoa huduma wa malipo kivyake.",
   "common.processing": "Inachakata…",
-  "admin.closeMenu": "Funga menyu"
+  "admin.closeMenu": "Funga menyu",
+  "admin.tab.locations": "Business locations",
+  "locations.new": "New business location",
+  "locations.name": "Name",
+  "locations.address": "Address",
+  "locations.classes": "Classifications (select one or more)",
+  "locations.active": "Active business record",
+  "locations.heading": "Business locations & classifications",
+  "locations.help": "Assign multiple classifications to the same location. Classification does not authorize customer pickups, require stock investment or award commissions. These responsibilities and commercial terms must be configured separately.",
+  "locations.addClass": "Add a classification",
+  "locations.description": "Description",
+  "locations.required": "Select at least one classification.",
+  "admin.tab.distributors": "Distributors"
 }
