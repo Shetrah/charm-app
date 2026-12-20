@@ -2218,3 +2218,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 @media (min-width: 761px) { .product-card { padding: 16px; } .product-card .product-description { font-size: 14px; line-height: 1.6; } }
 @media (max-width: 900px) { #app[data-route="account"] { grid-template-columns: minmax(0,1fr); } #app[data-route="account"] > .loyalty-wallet { grid-row: auto; } #app[data-route="account"] > .stats { grid-column: 1; } #app[data-route="account"] > .two { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 520px) { #app[data-route="account"] { gap: 12px; } #app[data-route="account"] > .loyalty-wallet { padding: 16px; } #app[data-route="account"] .loyalty-wallet-columns { grid-template-columns: minmax(0,1fr); gap: 12px; } #app[data-route="account"] .page-head button { padding: 10px 14px; min-height: 44px; } }
+
+/* Keep intrinsic image dimensions from expanding the gallery button's grid row. */
+.product-card .art { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.product-card .art img { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); min-width: 0; min-height: 0; max-width: calc(100% - 24px); max-height: calc(100% - 24px); object-fit: contain; object-position: center; }
