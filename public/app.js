@@ -132,10 +132,14 @@ function renderChrome() {
     ['home', '#/home', t('nav.home'), 'home'],
     ['shop', '#/shop', t('nav.shop'), 'store'],
     ['cart', '#/cart', `${t('nav.cart')}${n ? ` (${n})` : ''}`, 'cart'],
-    ['account', u ? '#/account' : '#/login', u ? t('nav.account') : t('nav.login'), 'user'],
     ['about', '#/about', t('nav.about'), 'info'],
     ['faq', '#/faq', t('nav.faq'), 'help'],
+    ['distributor', '#/distributor', t('ui.extra1'), 'store'],
+    ['account', u ? '#/account' : '#/login', u ? t('nav.account') : t('nav.login'), 'user'],
   ];
+  const distributorHeader = document.getElementById('distributor-header');
+  distributorHeader.textContent = t('ui.extra1');
+  distributorHeader.hidden = isAdmin;
   const primaryLinks = links.filter(([key]) => ['home', 'shop', 'cart', 'account'].includes(key));
   const nav = document.getElementById('nav');
   nav.hidden = isAdmin;
@@ -407,7 +411,7 @@ function featuredSection() {
 }
 function homeView() {
   return `<div class="home-page">
-    ${carouselView()}<a class="btn" href="#/distributor">${t('ui.extra1')}</a>
+    ${carouselView()}
     <div class="benefits">
       <span>${icon('store')}${t('shop.direct')}</span><span>${icon('shield')}${t('shop.secure')}</span><span>${icon('gift')}${t('shop.rewards')}</span>
     </div>
@@ -1575,10 +1579,12 @@ window.addEventListener('hashchange', () => {
 
 // ---------- boot ----------
 (async function boot() {
-  try { await Promise.all(['en','sw','zh'].map(loadLang)); }
-  catch { I18N.en ||= {}; }
-  try { state.user = (await api('GET', '/api/me')).user; }
-  catch (error) { state.apiIssue = error.message; }
+  // Start independent startup requests together; do not cache private responses.
+  const catalogReady = loadProducts().catch(() => {});
+  await Promise.all([
+    Promise.all(['en','sw','zh'].map(loadLang)).catch(() => { I18N.en ||= {}; }),
+    api('GET', '/api/me').then(result => { state.user = result.user; }).catch(error => { state.apiIssue = error.message; }),
+  ]);
   state.meLoaded = true;
   if (!hasSavedLanguage && ['en', 'sw', 'zh'].includes(state.user?.lang) && state.user.lang !== lang) {
     lang = state.user.lang;
