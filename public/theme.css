@@ -544,7 +544,8 @@ small, .muted { color: var(--muted); }
 
 .card .foot { display: flex; flex-direction: column; gap: 9px; margin-top: auto; }
 
-.product-image-gallery { position: relative; display: grid; width: min(920px, calc(100vw - 32px)); max-width: none; max-height: min(92vh, 900px); grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 12px; overflow: visible; padding: 56px 18px 48px; border: 1px solid rgb(255 255 255 / 70%); border-radius: 24px; background: linear-gradient(145deg, #fff, #f7f5ff); box-shadow: 0 28px 90px rgb(18 9 66 / 35%); }
+.product-image-gallery:not([open]) { display: none; }
+.product-image-gallery[open] { position: relative; display: grid; width: min(920px, calc(100vw - 32px)); max-width: none; max-height: min(92vh, 900px); grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 12px; overflow: visible; padding: 56px 18px 48px; border: 1px solid rgb(255 255 255 / 70%); border-radius: 24px; background: linear-gradient(145deg, #fff, #f7f5ff); box-shadow: 0 28px 90px rgb(18 9 66 / 35%); }
 
 .product-image-gallery::backdrop { background: rgb(20 13 48 / 72%); backdrop-filter: blur(7px); }
 
