@@ -33,7 +33,7 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
       imageUrl: product.image_url,
       name: pick(lang, 'name', product),
       description: pick(lang, 'desc', product),
-      ...(includeInactive ? {
+      ...{
         names: {
           en: product.name_en,
           sw: product.name_sw,
@@ -44,11 +44,12 @@ async function listProducts(db, lang, { includeInactive = false } = {}) {
           sw: product.desc_sw,
           zh: product.desc_zh,
         },
-      } : {}),
+      },
       promoPct: pct,
       variants: variantRows.filter(variant => variant.product_id === product.id).map(variant => ({
         id: variant.id,
         label: pick(lang, 'label', variant),
+        labels: { en: variant.label_en, sw: variant.label_sw, zh: variant.label_zh },
         priceKes: variant.price_kes,
         priceNowKes: effectivePrice(variant.price_kes, pct),
         stock: variant.stock,

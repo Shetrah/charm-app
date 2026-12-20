@@ -2222,3 +2222,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 /* Keep intrinsic image dimensions from expanding the gallery button's grid row. */
 .product-card .art { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .product-card .art img { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); min-width: 0; min-height: 0; max-width: calc(100% - 24px); max-height: calc(100% - 24px); object-fit: contain; object-position: center; }
+
+/* Product photography follows its intrinsic aspect ratio, without cropping. */
+.product-card .art, .featured-product-card .art { display: block; position: relative; width: 100%; height: auto; min-height: 0; max-height: none; padding: 12px; overflow: visible; aspect-ratio: auto; align-self: start; }
+.product-card .art img, .featured-product-card .art img { display: block; position: static; inset: auto; width: 100%; height: auto; min-width: 0; min-height: 0; max-width: 100%; max-height: none; object-fit: contain; object-position: center; transform: none; }
+.featured-grid, .shop-grid { align-items: start; }
