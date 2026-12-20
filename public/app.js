@@ -230,8 +230,9 @@ async function render() {
   if (route.name === 'login' && state.user) { location.hash = state.user.role === 'admin' ? '#/admin' : '#/account'; return; }
   try {
     if (['home', 'shop', 'cart', 'account'].includes(route.name)) await loadProducts();
-      if (route.name === 'cart' && state.user?.role === 'customer') state.loyaltyData = await api('GET', '/api/loyalty');
+      if (route.name === 'cart' && state.user?.role === 'customer' && !state.loyaltyData) state.loyaltyData = await api('GET', '/api/loyalty');
   } catch (e) {
+    if (seq !== renderSeq) return;
     renderChrome();
     app.setAttribute('aria-busy', 'false');
     app.innerHTML = systemErrorView(e);
@@ -241,6 +242,7 @@ async function render() {
   if (route.name === 'shop' && ['all', 'personal', 'household', 'automotive', 'other'].includes(route.params.get('category'))) {
     category = route.params.get('category');
   }
+  if (seq !== renderSeq) return;
   renderChrome();
   let html;
   try {
@@ -277,24 +279,8 @@ async function render() {
       if (route.name === 'home') startHeroCarousel();
       syncAdminRefresh(route);
     };
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (document.startViewTransition && !reduceMotion) {
-      document.startViewTransition(commit);
-    } else {
-      app.classList.remove('route-enter');
-      commit();
-      if (!reduceMotion) {
-        requestAnimationFrame(() => {
-          const finishTransition = event => {
-            if (event.target !== app) return;
-            app.classList.remove('route-enter');
-            app.removeEventListener('animationend', finishTransition);
-          };
-          app.addEventListener('animationend', finishTransition);
-          app.classList.add('route-enter');
-        });
-      }
-    }
+    app.classList.remove('route-enter');
+    commit();
   }
 }
 
@@ -304,11 +290,28 @@ function systemErrorView(error) {
 }
 
 const catalogCache = new Map();
-async function loadProducts(force=false) {
- const cached=catalogCache.get(lang);
- if(!force && cached && Date.now()-cached.time<15000){Object.assign(state,cached.data);return;}
-  const data = await api('GET', `/api/products?lang=${lang}`);
-  state.products = data.products; state.settings = data.settings; state.demo=data.demo;catalogCache.set(lang,{time:Date.now(),data:{products:data.products,settings:data.settings,demo:data.demo}});
+const catalogRequests = new Map();
+async function loadProducts(force = false) {
+  const locale = lang;
+  const cached = catalogCache.get(locale);
+  const apply = data => { if (locale === lang) Object.assign(state, data); };
+  const refresh = () => {
+    if (!catalogRequests.has(locale)) {
+      const request = api('GET', `/api/products?lang=${locale}`).then(data => {
+        const next = { products: data.products, settings: data.settings, demo: data.demo };
+        catalogCache.set(locale, { time: Date.now(), data: next });
+        apply(next);
+      }).finally(() => catalogRequests.delete(locale));
+      catalogRequests.set(locale, request);
+    }
+    return catalogRequests.get(locale);
+  };
+  if (!force && cached) {
+    apply(cached.data);
+    if (Date.now() - cached.time > 15000) refresh().catch(error => console.error('Catalog refresh failed:', error));
+    return;
+  }
+  await refresh();
 }
 
 // ---------- shop ----------
