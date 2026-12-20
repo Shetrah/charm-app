@@ -45,7 +45,7 @@ async function createApp() {
   }
 
   const app = express();
-  const siteUrl = process.env.SITE_URL || 'http://localhost:3000';
+  const { publicSiteUrl } = require('./site-url');
   app.use(express.json({ limit: '100kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
@@ -308,7 +308,7 @@ async function createApp() {
     const referredCount = referredCountResult.count || 0;
     res.json({
       code: req.user.referral_code,
-      link: `${siteUrl}/?ref=${req.user.referral_code}`,
+      link: `${publicSiteUrl(req)}/?ref=${encodeURIComponent(req.user.referral_code)}`,
       referredCount,
       rewardsClaimed: req.user.rewards_claimed,
       required: settings.required,
@@ -326,12 +326,12 @@ async function createApp() {
       .map(value => String(value).trim().toLowerCase())
       .filter(value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))].slice(0, 10);
     if (!emails.length) return res.status(400).json({ error: 'no_valid_emails' });
-    const sent = 0;
+    let sent = 0;
     for (const email of emails) {
       checkDb(await db.from('invites').insert({ referrer_id: req.user.id, email }));
       const result = await sendReferralInvite({
         to: email, lang: req.user.lang, senderName: req.user.name,
-        code: req.user.referral_code, siteUrl,
+        code: req.user.referral_code, siteUrl: publicSiteUrl(req),
       });
       if (result.sent) sent++;
     }

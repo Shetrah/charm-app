@@ -615,7 +615,7 @@ async function accountView() {
     <span class="code">${esc(ref.code)}</span>
     <div class="share-row">
       <button class="primary dynamic-button" data-act="copy" data-text="${esc(ref.code)}"><span class="button-content" data-button-content>${icon('copy', 16)}<span>${t('acc.copy')}</span></span></button>
-      <button data-act="share" data-text="${esc(ref.link)}">${t('acc.share')}</button>
+      <button data-act="share" data-text="${esc(`${location.origin}/?ref=${encodeURIComponent(ref.code)}`)}">${t('acc.share')}</button>
     </div>
     <p class="muted" style="margin:14px 0 0">${t(ref.mixed?'acc.ruleMixed':'acc.ruleSeparate', { n: ref.required, units: ref.rewardUnits })} ${ref.maxRewards?` · ${t('acc.cap',{n:ref.maxRewards})}`:''}</p>
   </section>
