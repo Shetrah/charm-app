@@ -79,7 +79,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const I18N = {};
 const localeLoads = {};
 let search='', category='all', checkoutKey=null, claimKeys={}, redeemKeys={};
-let heroIndex = 0, heroTimer = null, adminProductQuery = '', productGallery = null;
+let heroIndex = 0, heroTimer = null, homeMotionObserver = null, adminProductQuery = '', productGallery = null;
 const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let lang = localStorage.getItem('sokogo_lang') || localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
 if (!['en', 'sw', 'zh'].includes(lang)) lang = 'en';
@@ -151,7 +151,6 @@ function renderChrome() {
     ['home', '#/home', t('nav.home'), 'home'],
     ['shop', '#/shop', t('nav.shop'), 'store'],
     ['faq', '#/faq', t('nav.faq'), 'help'],
-    ['account', '#/pickup-point', t('pickup.operator'), 'user'],
   ] : [
     ['home', '#/home', t('nav.home'), 'home'],
     ['shop', '#/shop', t('nav.shop'), 'store'],
@@ -320,7 +319,7 @@ async function render() {
       footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
       const simulator = app.querySelector('[data-simulator]');
       if (simulator) updateRewardSimulator(simulator);
-      if (route.name === 'home') startHeroCarousel();
+      if (route.name === 'home') { startHeroCarousel(); bindHomeMotion(); }
       syncAdminRefresh(route);
     };
     app.classList.remove('route-enter');
@@ -449,12 +448,31 @@ function featuredSection() {
   if (!featured.length) return '';
   return `<section class="featured-section"><div class="section-heading"><div><p class="eyebrow">${icon('sparkle', 15)}${t('shop.featured')}</p><h2>${t('shop.featuredTitle')}</h2><p class="muted">${t('shop.featuredIntro')}</p></div><a class="text-link" href="#/shop">${t('shop.viewAll')}${icon('arrowRight', 17)}</a></div><div class="featured-grid">${featured.map(p => productCard(p, true)).join('')}</div></section>`;
 }
+function liveMarketplaceSection() {
+  const products = state.products;
+  const categories = catalogCategories();
+  const stock = products.reduce((total, product) => total + product.variants.reduce((sum, variant) => sum + Math.max(0, Number(variant.stock) || 0), 0), 0);
+  const spotlight = [...products].sort((a, b) => (Number(b.purchaseCount) || 0) - (Number(a.purchaseCount) || 0)).slice(0, 3);
+  const floatingCards = spotlight.map((product, index) => {
+    const variant = product.variants.find(item => item.stock > 0) || product.variants[0];
+    const image = product.imageUrl || variant?.imageUrl;
+    return `<button type="button" class="market-float-card market-float-${index + 1}" data-act="viewProduct" data-id="${product.id}">${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : icon(productIcon(product), 28)}<span><b>${esc(product.name)}</b><small>${esc(categoryLabel(product.category))}</small></span></button>`;
+  }).join('');
+  return `<section class="home-live-market" data-home-motion>
+    <div class="live-market-glow live-market-glow-one"></div><div class="live-market-glow live-market-glow-two"></div>
+    <div class="live-market-copy"><p class="eyebrow"><span class="pulse-dot"></span>${t('home.liveEyebrow')}</p><h2>${t('home.liveTitle')}</h2><p>${t('home.liveBody')}</p><a class="btn market-cta" href="#/shop">${t('home.liveBrowse')}${icon('arrowRight', 17)}</a></div>
+    <div class="market-stage" aria-label="${esc(t('home.livePulse'))}"><div class="market-orbit market-orbit-one"></div><div class="market-orbit market-orbit-two"></div><div class="market-stage-core"><img src="/sokogo-icon.svg" alt="Sokogo" loading="lazy"><span>${t('home.livePulse')}</span><b>${products.length}</b><small>${t('home.liveProducts')}</small></div>${floatingCards}</div>
+    <div class="market-metrics"><div><b data-live-counter="${categories.length}">0</b><span>${t('home.liveCategories')}</span></div><div><b data-live-counter="${products.length}">0</b><span>${t('home.liveProducts')}</span></div><div><b data-live-counter="${stock}">0</b><span>${t('home.liveStock')}</span></div></div>
+  </section>
+  <section class="home-marketplace-grid" data-home-motion><article><span class="market-card-icon">${icon('store', 22)}</span><div><h3>${t('home.livePickup')}</h3><p>${t('home.livePickupBody')}</p></div><a href="#/cart" aria-label="${esc(t('home.livePickup'))}">${icon('arrowRight', 18)}</a></article><article><span class="market-card-icon">${icon('gift', 22)}</span><div><h3>${t('home.liveRewards')}</h3><p>${t('home.liveRewardsBody')}</p></div><a href="#/account" aria-label="${esc(t('home.liveRewards'))}">${icon('arrowRight', 18)}</a></article><article><span class="market-card-icon">${icon('shield', 22)}</span><div><h3>${t('home.liveVerified')}</h3><p>${t('home.liveVerifiedBody')}</p></div><a href="#/about" aria-label="${esc(t('home.liveVerified'))}">${icon('arrowRight', 18)}</a></article></section>`;
+}
 function homeView() {
   return `<div class="home-page">
     ${carouselView()}
     <div class="benefits">
       <span>${icon('store')}${t('shop.direct')}</span><span>${icon('shield')}${t('shop.secure')}</span><span>${icon('gift')}${t('shop.rewards')}</span>
     </div>
+    ${liveMarketplaceSection()}
     <section class="home-rewards"><p class="eyebrow">${icon('gift')} SHOP. SHARE. GET REWARDED.</p><h2>${t('ui.extra3')}</h2><p>${t('ui.extra4')}</p><p>${t('ui.extra5')}</p><a class="btn primary" href="#/account">Explore my rewards ${icon('arrowRight')}</a></section><a class="btn showroom-assistant-link" href="#/merchandiser">${t('showroom.assistant')}</a>${categorySection()}
     ${featuredSection()}
     <section class="home-story">
@@ -463,6 +481,38 @@ function homeView() {
     </section>
     <section class="home-cta"><div><p class="eyebrow">${t('home.ctaEyebrow')}</p><h2>${t('home.ctaTitle')}</h2><p>${t('home.ctaBody')}</p></div><a class="btn primary" href="#/shop">${t('shop.viewAll')}${icon('arrowRight',17)}</a></section>
   </div>`;
+}
+function bindHomeMotion() {
+  homeMotionObserver?.disconnect();
+  const elements = [...document.querySelectorAll('[data-home-motion]')];
+  const counters = [...document.querySelectorAll('[data-live-counter]')];
+  if (!elements.length) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reveal = element => {
+    element.classList.add('is-visible');
+    if (!element.dataset.motionDone) element.dataset.motionDone = 'true';
+  };
+  const animateCounter = node => {
+    const target = Number(node.dataset.liveCounter) || 0;
+    if (node.dataset.counted || reduce) { node.textContent = target.toLocaleString(LOCALE_TAG[lang]); node.dataset.counted = 'true'; return; }
+    node.dataset.counted = 'true';
+    const started = performance.now();
+    const step = now => {
+      const progress = Math.min(1, (now - started) / 900);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      node.textContent = Math.round(target * eased).toLocaleString(LOCALE_TAG[lang]);
+      if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  if (reduce || !('IntersectionObserver' in window)) { elements.forEach(reveal); counters.forEach(animateCounter); return; }
+  homeMotionObserver = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (!entry.isIntersecting) return;
+    reveal(entry.target);
+    entry.target.querySelectorAll('[data-live-counter]').forEach(animateCounter);
+    homeMotionObserver?.unobserve(entry.target);
+  }), { threshold: .16 });
+  elements.forEach(element => homeMotionObserver.observe(element));
 }
 function shopView() {
   const filtered = state.products.filter(p =>
