@@ -164,6 +164,10 @@ async function createApp() {
       lang: shop.LANGS.includes(lang) ? lang : 'en',
       referralCode: code,
       referredByCode: ref ? String(ref).trim().toUpperCase() : null,
+      // Supabase uses this URL for the verification link. Resolve it from the
+      // deployed request host so stale local development settings cannot leak
+      // into production emails.
+      emailRedirectTo: `${publicSiteUrl(req)}/`,
     });
     if (result.session) setSessionCookies(res, result.session);
     res.status(201).json({ user: result.verificationRequired ? null : publicUser(result.user), verificationRequired: !!result.verificationRequired, referredByApplied: !!result.user.referred_by });
@@ -172,7 +176,11 @@ async function createApp() {
   app.post('/api/auth/resend-verification', handle(async (req, res) => {
     const email = req.body?.email;
     if (typeof email !== 'string' || email.length > 254 || !/^\S+@\S+\.\S+$/.test(email.trim())) throw new RuleError('invalid_input');
-    const { error } = await db0.openAuth().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    const { error } = await db0.openAuth().auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: `${publicSiteUrl(req)}/` },
+    });
     if (error) { const failure = new Error(error.message); failure.code = error.code; throw failure; }
     res.json({ ok: true });
   }));

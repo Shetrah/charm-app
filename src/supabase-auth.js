@@ -137,7 +137,9 @@ async function registerCustomer(db, details) {
     throw supabaseError(profileError, 'Unable to create account profile');
   }
 
-  const { error: mailError } = await db0.openAuth().auth.resend({ type: 'signup', email: details.email });
+  const resendRequest = { type: 'signup', email: details.email };
+  if (details.emailRedirectTo) resendRequest.options = { emailRedirectTo: details.emailRedirectTo };
+  const { error: mailError } = await db0.openAuth().auth.resend(resendRequest);
   if (mailError) throw supabaseError(mailError, 'Unable to send verification email; request another email from sign in');
   return { user: profile, session: null, verificationRequired: true };
 }
