@@ -324,19 +324,57 @@ async function createApp() {
     ]);
     res.json({ stations: checkDb(stations), operators: checkDb(operators), applications: checkDb(applications) });
   }));
+  app.delete('/api/admin/pickup-points/:id', requireAdmin, handle(async (req, res) => {
+    const pickupPointId = Number(req.params.id);
+    if (!Number.isInteger(pickupPointId) || pickupPointId < 1) throw new RuleError('invalid_input');
+    const point = checkDb(await db.from('pickup_points').select('id,application_id,station_name,status').eq('id', pickupPointId).maybeSingle());
+    if (!point) throw new RuleError('not_found');
+    if (point.status === 'inactive') return res.json({ deleted: true, archived: true, alreadyInactive: true });
+
+    // Keep orders, delivery records, commissions and audit history intact. A
+    // deleted pickup point is therefore retired from customer selection and
+    // operator access rather than physically removed from the database.
+    checkDb(await db.from('pickup_points').update({ status: 'inactive', accepting_orders: false, updated_at: new Date().toISOString() }).eq('id', pickupPointId));
+    const operators = checkDb(await db.from('pickup_point_operators').select('user_id').eq('pickup_point_id', pickupPointId).eq('active', true));
+    checkDb(await db.from('pickup_point_operators').update({ active: false }).eq('pickup_point_id', pickupPointId));
+    if (point.application_id) checkDb(await db.from('pickup_point_applications').update({ status: 'withdrawn', updated_at: new Date().toISOString() }).eq('id', point.application_id).eq('status', 'approved'));
+    for (const operator of operators) {
+      const remaining = checkDb(await db.from('pickup_point_operators').select('pickup_point_id').eq('user_id', operator.user_id).eq('active', true));
+      if (!remaining.length) checkDb(await db.from('users').update({ role: 'customer' }).eq('id', operator.user_id).eq('role', 'pickup_point'));
+    }
+    await audit(req.user.id, 'pickup_point_deleted', { pickupPointId, stationName: point.station_name, mode: 'archived' });
+    res.json({ deleted: true, archived: true, pickupPointId });
+  }));
   app.get('/api/admin/pickup-commissions', requireAdmin, handle(async (_req, res) => {
     await db.rpc('settle_due_pickup_commissions', { p_settled_by: null });
-    const [stations, products, rules, entries, settlements] = await Promise.all([
+    const [stations, products, globalRules, rules, entries, settlements, deliveries] = await Promise.all([
       db.from('pickup_points').select('id,station_name,station_reference,status').order('station_name'),
       db.from('products').select('id,name_en,name_sw,name_zh').eq('active', 1).order('id'),
+      db.from('pickup_point_global_commission_rules').select('*').order('product_id'),
       db.from('pickup_point_commission_rules').select('*').order('pickup_point_id').order('product_id'),
-      db.from('pickup_point_commission_entries').select('pickup_point_id,commission_amount_kes,status,period_start').order('period_start', { ascending: false }).limit(10000),
+      db.from('pickup_point_commission_entries').select('pickup_point_id,product_id,commission_amount_kes,sales_amount_kes,status,period_start,created_at').order('period_start', { ascending: false }).limit(10000),
       db.from('pickup_point_commission_settlements').select('*').order('period_start', { ascending: false }).limit(500),
+      db.from('pickup_deliveries').select('station_id,status,created_at,updated_at,received_at').order('created_at', { ascending: true }).limit(10000),
     ]);
     res.json({
-      stations: checkDb(stations), products: checkDb(products), rules: checkDb(rules),
-      entries: checkDb(entries), settlements: checkDb(settlements),
+      stations: checkDb(stations), products: checkDb(products), globalRules: checkDb(globalRules), rules: checkDb(rules),
+      entries: checkDb(entries), settlements: checkDb(settlements), deliveries: checkDb(deliveries),
     });
+  }));
+  app.put('/api/admin/pickup-commissions/global-rule', requireAdmin, handle(async (req, res) => {
+    const body = req.body || {};
+    const productId = Number(body.productId);
+    const rateType = body.rateType === 'fixed_per_unit' ? 'fixed_per_unit' : body.rateType === 'percentage' ? 'percentage' : '';
+    const rateValue = Number(body.rateValue);
+    if (!Number.isInteger(productId) || productId < 1 || body.rateValue === '' || !rateType || !Number.isFinite(rateValue) || rateValue < 0 || rateValue > (rateType === 'percentage' ? 100 : 100000) || (body.active !== undefined && typeof body.active !== 'boolean')) throw new RuleError('invalid_input');
+    if (!checkDb(await db.from('products').select('id').eq('id', productId).maybeSingle())) throw new RuleError('not_found');
+    const payload = { product_id: productId, rate_type: rateType, rate_value: rateValue, active: body.active !== false, updated_by: req.user.id, updated_at: new Date().toISOString() };
+    const existing = checkDb(await db.from('pickup_point_global_commission_rules').select('id').eq('product_id', productId).maybeSingle());
+    const saved = existing
+      ? checkDb(await db.from('pickup_point_global_commission_rules').update(payload).eq('id', existing.id).select('*').single())
+      : checkDb(await db.from('pickup_point_global_commission_rules').insert({ ...payload, created_by: req.user.id }).select('*').single());
+    await audit(req.user.id, 'pickup_global_commission_rule', { productId, rateType, rateValue, active: payload.active });
+    res.json({ rule: saved });
   }));
   app.put('/api/admin/pickup-commissions/rules', requireAdmin, handle(async (req, res) => {
     const body = req.body || {};
@@ -361,6 +399,13 @@ async function createApp() {
   }));
   app.post('/api/admin/pickup-commissions/settle', requireAdmin, handle(async (req, res) => {
     const result = await db.rpc('settle_due_pickup_commissions', { p_settled_by: req.user.id });
+    res.json({ settlements: checkDb(result) });
+  }));
+  app.post('/api/admin/pickup-commissions/settle/:pickupPointId', requireAdmin, handle(async (req, res) => {
+    const pickupPointId = Number(req.params.pickupPointId);
+    if (!Number.isInteger(pickupPointId) || pickupPointId < 1) throw new RuleError('invalid_input');
+    if (!checkDb(await db.from('pickup_points').select('id').eq('id', pickupPointId).maybeSingle())) throw new RuleError('not_found');
+    const result = await db.rpc('settle_pickup_point_commissions', { p_pickup_point_id: pickupPointId, p_settled_by: req.user.id });
     res.json({ settlements: checkDb(result) });
   }));
   app.post('/api/admin/pickup-point-applications/:id/approve', requireAdmin, handle(async (req, res) => {

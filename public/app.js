@@ -538,7 +538,8 @@ function pickupMapMarkup(pickupLocations, mappedLocations) {
   for (let tileY = centerTileY - 1; tileY <= centerTileY + 1; tileY++) {
     for (let tileX = centerTileX - 1; tileX <= centerTileX + 1; tileX++) {
       const wrappedX = ((tileX % n) + n) % n;
-      tiles.push(`<img class="pickup-map-tile" src="https://tile.openstreetmap.org/${zoom}/${wrappedX}/${tileY}.png" alt="" loading="eager" decoding="async" style="left:calc(50% + ${tileX * 256 - centerX}px);top:calc(50% + ${tileY * 256 - centerY}px)">`);
+      const tileHost = ['a', 'b', 'c', 'd'][Math.abs(tileX + tileY) % 4];
+      tiles.push(`<img class="pickup-map-tile" src="https://${tileHost}.basemaps.cartocdn.com/light_all/${zoom}/${wrappedX}/${tileY}.png" data-tile-z="${zoom}" data-tile-x="${wrappedX}" data-tile-y="${tileY}" data-tile-fallback="0" alt="" loading="eager" decoding="async" style="left:calc(50% + ${tileX * 256 - centerX}px);top:calc(50% + ${tileY * 256 - centerY}px)">`);
     }
   }
   const markers = mappedLocations.map(location => {
@@ -547,7 +548,7 @@ function pickupMapMarkup(pickupLocations, mappedLocations) {
     return `<button type="button" class="pickup-map-marker ${selected ? 'selected' : ''}" data-pickup-map-select="${location.id}" style="left:calc(50% + ${left.toFixed(2)}px);top:calc(50% + ${top.toFixed(2)}px)" title="${esc(location.name)}" aria-label="${esc(location.name)}" aria-pressed="${selected}">${icon('store',17)}</button>`;
   }).join('');
   const mapLink = `https://www.openstreetmap.org/?mlat=${centerLat.toFixed(6)}&mlon=${centerLon.toFixed(6)}#map=${zoom}/${centerLat.toFixed(6)}/${centerLon.toFixed(6)}`;
-  return `<div class="pickup-map-section"><div class="pickup-map-heading"><b>${t('checkout.mapTitle')}</b><small>${t('checkout.mapHint')}</small></div><div class="pickup-map" role="group" aria-label="${t('checkout.mapTitle')}"><div class="pickup-map-stage">${tiles.join('')}</div><div class="pickup-map-markers">${markers}</div><a class="pickup-map-attribution" href="${mapLink}" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div></div>`;
+  return `<div class="pickup-map-section"><div class="pickup-map-heading"><b>${t('checkout.mapTitle')}</b><small>${t('checkout.mapHint')}</small></div><div class="pickup-map" role="group" aria-label="${t('checkout.mapTitle')}"><div class="pickup-map-stage">${tiles.join('')}</div><div class="pickup-map-markers">${markers}</div><a class="pickup-map-attribution" href="${mapLink}" target="_blank" rel="noopener noreferrer">© OpenStreetMap · © CARTO</a></div></div>`;
 }
 
 // ---------- cart ----------
@@ -772,7 +773,7 @@ function adminLoginView() {
 
 // ---------- admin ----------
 const ADMIN_PAGES = [
-  ['distributors', 'users'], ['showroom', 'sparkle'], ['locations', 'store'], ['overview', 'grid'], ['rules', 'gift'], ['loyalty', 'sparkle'], ['products', 'box'],
+  ['distributors', 'users'], ['showroom', 'sparkle'], ['locations', 'store'], ['overview', 'grid'], ['rules', 'gift'], ['loyalty', 'sparkle'], ['commissions', 'receipt'], ['products', 'box'],
   ['promos', 'tag'], ['orders', 'receipt'], ['customers', 'users'], ['audit', 'history'],
 ];
 
@@ -817,13 +818,37 @@ function adminLoadingMarkup() {
   </div>`;
 }
 
+async function adminPageBody(tab) {
+  const cur = normalizedAdminTab(tab);
+  return cur === 'overview'
+    ? adminOverview((await api('GET', '/api/admin/summary')))
+    : await ({ showroom: adminShowroom, distributors: pickupPointAdminView, locations: adminLocations, rules: adminRules, loyalty: adminLoyalty, commissions: adminCommissions, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+}
 async function adminView(tab) {
   const cur = normalizedAdminTab(tab);
-  const labels = Object.fromEntries(ADMIN_PAGES.map(([page]) => [page, t(`admin.tab.${page}`)]));
-  const body = cur === 'overview'
-    ? adminOverview((await api('GET', '/api/admin/summary')))
-    : await ({ showroom: adminShowroom, distributors: pickupPointAdminView, locations: adminLocations, rules: adminRules, loyalty: adminLoyalty, products: adminProducts, promos: adminPromos, orders: adminOrders, customers: adminCustomers, audit: adminAudit })[cur]();
+  const body = await adminPageBody(cur);
   return adminFrame(cur, body);
+}
+async function refreshCurrentView() {
+  const route = currentRoute();
+  if (route.name === 'admin' && state.user?.role === 'admin') {
+    const page = document.querySelector('.admin-page-content');
+    if (page) {
+      const scrollY = window.scrollY;
+      const openProductId = document.querySelector('.product-editor-card.is-open [data-form="product"]')?.dataset.id;
+      page.setAttribute('aria-busy', 'true');
+      try {
+        page.innerHTML = await adminPageBody(route.params.get('tab') || 'overview');
+        if (openProductId) {
+          const card = document.querySelector(`[data-form="product"][data-id="${openProductId}"]`)?.closest('.product-editor-card');
+          if (card) { card.classList.add('is-open'); card.querySelector('.product-open-editor')?.replaceChildren(document.createTextNode(t('common.close'))); }
+        }
+        window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
+      } finally { page.removeAttribute('aria-busy'); }
+      return;
+    }
+  }
+  await render();
 }
 function adminOverview(sum) {
   const recent = Array.isArray(sum.recentTransactions) ? sum.recentTransactions : [];
@@ -1043,11 +1068,30 @@ async function distributorApplicationView(){
  </section>`;
 }
 async function adminDistributors(){const d=await api('GET','/api/admin/distributors');return `<form class="box form" data-form="distributorConfig"><h2>${t('ui.extra17')}</h2><label>${t('ui.extra32')}<input name="title" required value="${esc(d.config.title)}"></label><label>${t('ui.extra18')}<textarea name="content">${esc(d.config.content)}</textarea></label><label>${t('ui.extra33')}<textarea name="terms">${esc(d.config.terms)}</textarea></label><label>Questions (JSON: id, label, required; array order controls display)<textarea name="questions" rows="10">${esc(JSON.stringify(d.config.questions,null,2))}</textarea></label><label><input type="checkbox" name="accepting" ${d.config.accepting?'checked':''}>${t('ui.extra19')}</label><button>${t('ui.extra24')}</button></form><div class="grid">${d.applications.map(a=>`<form class="box form" data-form="distributorReview" data-id="${a.id}"><h3>Application #${a.id} · Customer #${a.user_id}</h3><p>${esc(a.status)}</p><pre class="distributor-copy">${esc(JSON.stringify(a.answers,null,2))}</pre>${!['draft','approved'].includes(a.status)?`<label>${t('ui.extra20')}<select name="status">${['under_verification','information_requested','approved','rejected'].map(s=>`<option>${s}</option>`).join('')}</select></label><label>${t('ui.extra21')}<textarea name="message">${esc(a.applicant_message)}</textarea></label><label>${t('ui.extra22')}<textarea name="notes">${esc(a.internal_notes)}</textarea></label><button>${t('ui.extra23')}</button>`:''}</form>`).join('')}</div>`;}
+function pickupDeliveryRate(status) {
+ return ['received','ready_for_collection','collection_in_progress','collected'].includes(status);
+}
+function pickupCommissionTrend(deliveries) {
+ const days = Array.from({length:14},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(13-i));return d.toISOString().slice(0,10);});
+ const values = days.map(day => {const rows=deliveries.filter(row=>String(row.created_at||'').slice(0,10)===day && !['cancelled','returned'].includes(row.status));return rows.length ? Math.round(rows.filter(row=>pickupDeliveryRate(row.status)).length/rows.length*100) : 0;});
+ const points = values.map((value,index)=>`${(index/(values.length-1))*100},${100-value}`).join(' ');
+ const circles = values.map((value,index)=>`<circle cx="${(index/(values.length-1))*100}" cy="${100-value}" r="1.4" data-value="${value}" tabindex="0"><title>${esc(days[index])}: ${value}%</title></circle>`).join('');
+ return `<div class="pickup-rate-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${esc(t('pickup.deliveryRateTrend'))}"><line x1="0" y1="0" x2="100" y2="0"></line><line x1="0" y1="50" x2="100" y2="50"></line><line x1="0" y1="100" x2="100" y2="100"></line><polyline points="${points}"></polyline>${circles}</svg><div class="pickup-chart-labels"><span>${esc(days[0].slice(5))}</span><span>${esc(days[6].slice(5))}</span><span>${esc(days[13].slice(5))}</span></div></div>`;
+}
+async function adminCommissions(){
+ const c=await api('GET','/api/admin/pickup-commissions');
+ const stations=(c.stations||[]).filter(station=>station.status!=='inactive'), products=c.products||[], entries=c.entries||[], settlements=c.settlements||[], deliveries=c.deliveries||[];
+ const globalByProduct=new Map((c.globalRules||[]).map(rule=>[String(rule.product_id),rule]));
+ const accruedByPoint=new Map(), salesByPoint=new Map(), earnedByPoint=new Map(), settledByPoint=new Map();
+ for(const entry of entries){const key=String(entry.pickup_point_id);if(entry.status==='accrued') accruedByPoint.set(key,(accruedByPoint.get(key)||0)+Number(entry.commission_amount_kes||0));if(entry.status!=='voided'){salesByPoint.set(key,(salesByPoint.get(key)||0)+Number(entry.sales_amount_kes||0));earnedByPoint.set(key,(earnedByPoint.get(key)||0)+Number(entry.commission_amount_kes||0));}}
+ for(const settlement of settlements){const key=String(settlement.pickup_point_id);settledByPoint.set(key,(settledByPoint.get(key)||0)+Number(settlement.amount_kes||0));}
+ const globalRules=products.map(product=>{const rule=globalByProduct.get(String(product.id)),name=product[`name_${lang}`]||product.name_en;return `<form class="pickup-global-rule" data-form="pickupCommissionGlobalRule" data-product-id="${product.id}"><b>${esc(name)}</b><select name="rateType" aria-label="${t('pickup.commissionType')}"><option value="percentage" ${rule?.rate_type==='percentage'||!rule?'selected':''}>${t('pickup.percentage')}</option><option value="fixed_per_unit" ${rule?.rate_type==='fixed_per_unit'?'selected':''}>${t('pickup.fixedPerUnit')}</option></select><label><span>${t('pickup.rate')}</span><input name="rateValue" type="number" min="0" step="0.01" value="${rule?.rate_value??''}" placeholder="0" required></label><label class="pickup-rule-active"><input name="active" type="checkbox" ${rule?.active===true?'checked':''}>${t('pickup.ruleActive')}</label><button class="primary" type="submit">${t('admin.save')}</button></form>`;}).join('')||`<p class="muted">${t('pickup.noProductsForCommission')}</p>`;
+ const stationRows=stations.map(station=>{const key=String(station.id),due=accruedByPoint.get(key)||0,sales=salesByPoint.get(key)||0,earned=earnedByPoint.get(key)||0,rate=sales?earned/sales*100:0,stationDeliveries=deliveries.filter(row=>String(row.station_id)===key&&!['cancelled','returned'].includes(row.status)),delivered=stationDeliveries.filter(row=>pickupDeliveryRate(row.status)).length,deliveryRate=stationDeliveries.length?delivered/stationDeliveries.length*100:0;return `<article class="pickup-commission-station"><header class="row"><div><p class="eyebrow">${t('pickup.commissions')}</p><h3>${esc(station.station_name)}</h3><small>${esc(station.station_reference||'')}</small></div><div class="pickup-commission-balance"><b>${money(due)}</b><small>${t('pickup.pendingDue')}</small><button type="button" class="ghost" data-act="settlePickupPointCommissions" data-point-id="${station.id}" ${due<=0?'disabled':''}>${t('pickup.clearDue')}</button></div></header><div class="grid3 pickup-commission-stat-grid"><div><b>${money(sales)}</b><small>${t('pickup.salesThroughPoint')}</small></div><div><b>${rate.toFixed(2)}%</b><small>${t('pickup.effectiveRate')}</small></div><div><b>${deliveryRate.toFixed(1)}%</b><small>${t('pickup.deliveryRate')}</small></div></div><div class="pickup-commission-meta"><span>${t('pickup.totalSettled')}: ${money(settledByPoint.get(key)||0)}</span><span>${delivered}/${stationDeliveries.length} ${t('pickup.deliveriesCompleted')}</span></div></article>`;}).join('')||`<p class="muted">${t('pickup.noActiveStations')}</p>`;
+ return `<section class="pickup-commission-page"><section class="box pickup-commission-hero"><div><p class="eyebrow">${icon('receipt',16)}${t('pickup.commissions')}</p><h2>${t('pickup.commissionRules')}</h2><p class="muted">${t('pickup.commissionAdminIntro')}</p></div><button type="button" class="primary" data-act="settlePickupCommissions">${t('pickup.settleDue')}</button></section><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.globalRule')}</p><h2>${t('pickup.globalRuleTitle')}</h2><p class="muted">${t('pickup.globalRuleHint')}</p></div><span class="badge ok">${t('pickup.appliesToAll')}</span></div><div class="pickup-global-rule-list">${globalRules}</div></section><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.deliveryPerformance')}</p><h2>${t('pickup.deliveryRateTrend')}</h2></div><span class="badge">${deliveries.length} ${t('pickup.deliveryRecords')}</span></div>${pickupCommissionTrend(deliveries)}</section><section class="box"><div class="row"><div><p class="eyebrow">${t('pickup.network')}</p><h2>${t('pickup.pickupPointCommissions')}</h2><p class="muted">${t('pickup.commissionExplanation')}</p></div><small>${stations.length} ${t('pickup.stationCount')}</small></div><div class="pickup-commission-stations">${stationRows}</div></section></section>`;
+}
 async function pickupPointAdminView(){
  try {
    const d = await api('GET','/api/admin/pickup-points');
-   let c = { stations: d.stations || [], products: [], rules: [], entries: [], settlements: [] };
-   try { c = await api('GET','/api/admin/pickup-commissions'); } catch {}
    const pending = d.applications.filter(a => ['submitted','under_review','information_required'].includes(a.status)).length;
    const applicationField = (label, value) => `<div class="pickup-detail"><small>${esc(label)}</small><b>${esc(value || '—')}</b></div>`;
    const applicationCard = a => `<article class="box pickup-application-card pickup-admin-application">
@@ -1058,13 +1102,7 @@ async function pickupPointAdminView(){
      ${a.reviewer_notes ? `<p class="pickup-admin-notes"><b>${t('pickup.reviewerNotes')}</b><br>${esc(a.reviewer_notes)}</p>` : ''}${a.applicant_message ? `<p class="pickup-admin-message"><b>${t('pickup.applicantMessage')}</b><br>${esc(a.applicant_message)}</p>` : ''}
      ${a.status !== 'approved' ? `<div class="pickup-admin-actions">${['submitted','under_review','information_required'].includes(a.status) ? `<form data-form="pickupApprove" data-id="${a.id}"><button class="primary" type="submit">${t('pickup.approve')}</button></form>` : ''}<form class="pickup-review-form" data-form="pickupReview" data-id="${a.id}"><div class="grid2"><label>${t('pickup.reviewAction')}<select name="status"><option value="under_review">${t('pickup.markReview')}</option><option value="information_required">${t('pickup.requestInfo')}</option><option value="rejected">${t('pickup.reject')}</option></select></label><label>${t('pickup.message')}<input name="message" maxlength="2000" placeholder="${t('pickup.messagePlaceholder')}" required></label></div><label>${t('pickup.internalNotes')}<textarea name="notes" maxlength="4000" rows="2" placeholder="${t('pickup.internalNotesPlaceholder')}"></textarea></label><button type="submit">${t('pickup.saveReview')}</button></form></div>` : ''}
    </article>`;
-   const ruleByKey=new Map((c.rules||[]).map(rule=>[`${rule.pickup_point_id}:${rule.product_id}`,rule]));
-   const accruedByPoint=new Map(), settledByPoint=new Map();
-   for(const entry of (c.entries||[])) if(entry.status==='accrued') accruedByPoint.set(String(entry.pickup_point_id),(accruedByPoint.get(String(entry.pickup_point_id))||0)+Number(entry.commission_amount_kes||0));
-   for(const entry of (c.settlements||[])) settledByPoint.set(String(entry.pickup_point_id),(settledByPoint.get(String(entry.pickup_point_id))||0)+Number(entry.amount_kes||0));
-   const commissionRules=(c.stations||d.stations||[]).filter(station=>station.status!=='inactive').map(station=>`<section class="pickup-commission-station"><header class="row"><div><h3>${esc(station.station_name)}</h3><small>${esc(station.station_reference||'')}</small></div><div class="pickup-commission-balance"><b>${money(accruedByPoint.get(String(station.id))||0)}</b><small>${t('pickup.accruedCommission')}</small><small>${t('pickup.totalSettled')}: ${money(settledByPoint.get(String(station.id))||0)}</small></div></header><div class="pickup-commission-rule-list">${(c.products||[]).map(product=>{const rule=ruleByKey.get(`${station.id}:${product.id}`),name=product[`name_${lang}`]||product.name_en;return `<form class="pickup-commission-rule" data-form="pickupCommissionRule" data-point-id="${station.id}" data-product-id="${product.id}"><b>${esc(name)}</b><select name="rateType" aria-label="${t('pickup.commissionType')}"><option value="percentage" ${rule?.rate_type==='percentage'||!rule?'selected':''}>${t('pickup.percentage')}</option><option value="fixed_per_unit" ${rule?.rate_type==='fixed_per_unit'?'selected':''}>${t('pickup.fixedPerUnit')}</option></select><label><span>${t('pickup.rate')}</span><input name="rateValue" type="number" min="0" step="0.01" value="${rule?.rate_value??''}" placeholder="0"></label><label class="pickup-rule-active"><input name="active" type="checkbox" ${rule?.active!==false?'checked':''}>${t('pickup.ruleActive')}</label><button class="primary" type="submit">${t('admin.save')}</button></form>`;}).join('')||`<p class="muted">${t('pickup.noProductsForCommission')}</p>`}</div></section>`).join('');
-   const commissionSection=`<section class="box pickup-admin-commissions"><div class="row"><div><p class="eyebrow">${t('pickup.commissions')}</p><h2>${t('pickup.commissionRules')}</h2><p class="muted">${t('pickup.commissionAdminIntro')}</p></div><button type="button" class="primary" data-act="settlePickupCommissions">${t('pickup.settleDue')}</button></div><div class="pickup-commission-stations">${commissionRules||`<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
-   return `<section class="box pickup-admin-summary"><p class="eyebrow">${icon('store',16)}${t('pickup.network')}</p><div class="pickup-admin-heading"><div><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.adminIntro')}</p></div><span class="badge">${d.applications.length} ${t('pickup.totalApplications')}</span></div><div class="grid3"><article><b>${pending}</b><small>${t('pickup.needsReview')}</small></article><article><b>${d.applications.filter(a=>a.status==='approved').length}</b><small>${t('pickup.approvedApplications')}</small></article><article><b>${d.stations.filter(s=>s.status==='active').length}</b><small>${t('pickup.activeStations')}</small></article></div></section>${commissionSection}<section class="pickup-admin-applications"><div class="row"><div><p class="eyebrow">${t('pickup.inbox')}</p><h2>${t('pickup.application')} · ${t('pickup.network')}</h2></div><small>${d.applications.length ? t('pickup.newestFirst') : t('pickup.noSubmissions')}</small></div><div class="pickup-admin-application-list">${d.applications.map(applicationCard).join('') || `<div class="box pickup-empty-state"><span>${icon('store',30)}</span><h3>${t('pickup.noApplications')}</h3><p class="muted">${t('pickup.noApplicationsHint')}</p></div>`}</div></section><section class="box pickup-admin-stations"><div class="row"><div><p class="eyebrow">${t('pickup.approvedNetwork')}</p><h2>${t('pickup.activeStations')}</h2></div><small>${d.stations.length} ${t('pickup.stationCount')}</small></div><div class="stack">${d.stations.filter(s=>s.status==='active').map(s=>`<div class="row"><span><b>${esc(s.station_name)}</b><small>${esc(s.station_reference)} · ${esc([s.physical_address,s.town,s.county].filter(Boolean).join(', '))}</small></span><span class="badge ok">${s.accepting_orders?t('pickup.acceptingOrders'):t('pickup.unavailable')}</span></div>`).join('') || `<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
+   return `<section class="box pickup-admin-summary"><p class="eyebrow">${icon('store',16)}${t('pickup.network')}</p><div class="pickup-admin-heading"><div><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.adminIntro')}</p></div><span class="badge">${d.applications.length} ${t('pickup.totalApplications')}</span></div><div class="grid3"><article><b>${pending}</b><small>${t('pickup.needsReview')}</small></article><article><b>${d.applications.filter(a=>a.status==='approved').length}</b><small>${t('pickup.approvedApplications')}</small></article><article><b>${d.stations.filter(s=>s.status==='active').length}</b><small>${t('pickup.activeStations')}</small></article></div></section><section class="pickup-admin-applications"><div class="row"><div><p class="eyebrow">${t('pickup.inbox')}</p><h2>${t('pickup.application')} · ${t('pickup.network')}</h2></div><small>${d.applications.length ? t('pickup.newestFirst') : t('pickup.noSubmissions')}</small></div><div class="pickup-admin-application-list">${d.applications.map(applicationCard).join('') || `<div class="box pickup-empty-state"><span>${icon('store',30)}</span><h3>${t('pickup.noApplications')}</h3><p class="muted">${t('pickup.noApplicationsHint')}</p></div>`}</div></section><section class="box pickup-admin-stations"><div class="row"><div><p class="eyebrow">${t('pickup.approvedNetwork')}</p><h2>${t('pickup.activeStations')}</h2></div><small>${d.stations.length} ${t('pickup.stationCount')}</small></div><div class="stack">${d.stations.filter(s=>s.status==='active').map(s=>`<div class="row pickup-admin-station-row"><span><b>${esc(s.station_name)}</b><small>${esc(s.station_reference)} · ${esc([s.physical_address,s.town,s.county].filter(Boolean).join(', '))}</small></span><span class="pickup-admin-station-actions"><span class="badge ok">${s.accepting_orders?t('pickup.acceptingOrders'):t('pickup.unavailable')}</span><button type="button" class="ghost danger" data-act="deletePickupPoint" data-id="${s.id}">${t('pickup.deletePoint')}</button></span></div>`).join('') || `<p class="muted">${t('pickup.noActiveStations')}</p>`}</div></section>`;
  } catch { const d=await api('GET','/api/admin/distributors');return `<section class="box"><h2>${t('pickup.adminTitle')}</h2><p class="muted">${t('pickup.migrationRequired')}</p><pre class="distributor-copy">${esc(JSON.stringify(d.applications || [],null,2))}</pre></section>`; }
 }
 async function pickupPointDashboardView(){
@@ -1228,9 +1266,11 @@ async function adminShowroom(){
 // ---------- actions ----------
 const ACTIONS = {
   async logout(){try{await api('POST','/api/auth/logout');state.user=null;claimKeys={};checkoutKey=null;location.hash='#/home';render();}catch(e){fail(e);}},
-  async settlePickupCommissions(){if(!confirm(t('pickup.settleConfirm')))return;try{const result=await api('POST','/api/admin/pickup-commissions/settle',{});toast(result.settlements?.length?t('pickup.settledSuccess'):t('pickup.noDueSettlements'));await render();}catch(e){fail(e);}},
+  async settlePickupCommissions(){if(!confirm(t('pickup.settleConfirm')))return;try{const result=await api('POST','/api/admin/pickup-commissions/settle',{});toast(result.settlements?.length?t('pickup.settledSuccess'):t('pickup.noDueSettlements'));await refreshCurrentView();}catch(e){fail(e);}},
+  async settlePickupPointCommissions(_,el){const pointId=el?.dataset.pointId;if(!pointId||!confirm(t('pickup.clearConfirm')))return;try{const result=await api('POST',`/api/admin/pickup-commissions/settle/${pointId}`,{});toast(result.settlements?.length?t('pickup.settledSuccess'):t('pickup.noDueSettlements'));await refreshCurrentView();}catch(e){fail(e);}},
+  async deletePickupPoint(id){if(!id||!confirm(t('pickup.deletePointConfirm')))return;try{await api('DELETE',`/api/admin/pickup-points/${id}`);toast(t('pickup.deletedPoint'));await refreshCurrentView();}catch(e){fail(e);}},
   async cancelOrder(id){if(!confirm(t('order.cancelAsk')))return;try{await api('PATCH',`/api/orders/${id}`,{cancel:true});render();}catch(e){fail(e);}},
-  async adminStatus(id,el){if(!confirm(t('admin.confirmChange')))return;try{await api('PATCH',`/api/admin/orders/${id}`,{status:el.dataset.status});render();}catch(e){fail(e);}},
+  async adminStatus(id,el){if(!confirm(t('admin.confirmChange')))return;try{await api('PATCH',`/api/admin/orders/${id}`,{status:el.dataset.status});await refreshCurrentView();}catch(e){fail(e);}},
   viewProduct(id,el) {
     const selected=el.closest('.product-card')?.querySelector('[data-variant-select]')?.value;
     location.hash=`#/product?id=${id}${selected?`&variant=${selected}`:''}`;
@@ -1282,36 +1322,36 @@ const ACTIONS = {
     else navigator.clipboard?.writeText(url).then(() => toast(t('acc.copied') + ' ✓'), () => toast(url));
   },
   async promo(id, el) {
-    try { await api('PATCH', `/api/admin/promotions/${id}`, { active: el.dataset.on === '1' }); render(); } catch (e) { fail(e); }
+    try { await api('PATCH', `/api/admin/promotions/${id}`, { active: el.dataset.on === '1' }); await refreshCurrentView(); } catch (e) { fail(e); }
   },
   async promoDel(id) {
-    try { await api('DELETE', `/api/admin/promotions/${id}`); render(); } catch (e) { fail(e); }
+    try { await api('DELETE', `/api/admin/promotions/${id}`); await refreshCurrentView(); } catch (e) { fail(e); }
   },
   async loyaltyToggle(id, el) {
     const endpoint = `/api/admin/loyalty/${el.dataset.kind}/${id}`;
-    try { await api('PATCH', endpoint, { active: el.dataset.on === '1' }); toast(t('admin.saved')); render(); }
+    try { await api('PATCH', endpoint, { active: el.dataset.on === '1' }); toast(t('admin.saved')); await refreshCurrentView(); }
     catch (e) { fail(e); }
   },
   async loyaltyDelete(id, el) {
     if (!confirm(t('loyalty.deleteConfirm'))) return;
-    try { await api('DELETE', `/api/admin/loyalty/${el.dataset.kind}/${id}`); toast(t('admin.saved')); render(); }
+    try { await api('DELETE', `/api/admin/loyalty/${el.dataset.kind}/${id}`); toast(t('admin.saved')); await refreshCurrentView(); }
     catch (e) { fail(e); }
   },
   async suspendLoyalty(id, el) {
     const suspended = el.dataset.suspended !== '1';
     if (!confirm(t(suspended ? 'loyalty.suspendConfirm' : 'loyalty.unsuspendConfirm'))) return;
-    try { await api('PATCH', `/api/admin/customers/${id}/loyalty`, { suspended }); toast(t('admin.saved')); render(); }
+    try { await api('PATCH', `/api/admin/customers/${id}/loyalty`, { suspended }); toast(t('admin.saved')); await refreshCurrentView(); }
     catch (e) { fail(e); }
   },
   async markLoyaltyRead(id) {
-    try { await api('PATCH', `/api/loyalty/notifications/${id}`, {}); render(); }
+    try { await api('PATCH', `/api/loyalty/notifications/${id}`, {}); await refreshCurrentView(); }
     catch (e) { fail(e); }
   },
   async refundOrder(id) {
     const reason = prompt(t('loyalty.refundReason'));
     if (!reason?.trim()) return;
     if (!confirm(t('loyalty.refundConfirm'))) return;
-    try { await api('POST', `/api/admin/orders/${id}/refund`, { reason: reason.trim() }); toast(t('loyalty.refundRecorded')); render(); }
+    try { await api('POST', `/api/admin/orders/${id}/refund`, { reason: reason.trim() }); toast(t('loyalty.refundRecorded')); await refreshCurrentView(); }
     catch (e) { fail(e); }
   },
   async deleteVariant(id, el) {
@@ -1320,7 +1360,7 @@ const ACTIONS = {
       await api('DELETE', `/api/admin/products/${id}/variants/${el.dataset.variantId}`);
       toast(t('admin.saved'));
       await loadProducts();
-      render();
+      await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   openProductGallery(_, el) {
@@ -1394,9 +1434,9 @@ const FORMS = {
   search(f){search=f.elements.namedItem('q').value.trim();updateShopFilters();},
   async checkout(f){try{const fulfillmentType=f.elements.fulfillmentType.value;const pickupLocationId=f.elements.pickupLocationId?.value||'';const location=state.pickupLocations.find(item=>String(item.id)===String(pickupLocationId));const details={phone:f.elements.deliveryPhone?.value.trim()||'',town:f.elements.deliveryTown?.value.trim()||'',address:f.elements.deliveryAddress?.value.trim()||'',instructions:f.elements.deliveryInstructions?.value.trim()||''};if(fulfillmentType==='pickup'){if(!location)throw new Error('err.invalid_input');f.elements.delivery.value=`Pickup · ${location.name}${location.address?` · ${location.address}`:''}`;}else{f.elements.delivery.value=`Delivery · ${details.phone} · ${details.town} · ${details.address}${details.instructions?` · ${details.instructions}`:''}`;}checkoutKey ||= key();const r=await api('POST','/api/orders',{lines:state.cart,delivery:f.delivery.value,fulfillmentType,pickupLocationId:fulfillmentType==='pickup'?Number(pickupLocationId):null,deliveryDetails:details,ref:f.elements.ref?.value.trim(),requestKey:checkoutKey,voucherId:f.elements.voucherId?.value||null});state.cart=[];saveCart();checkoutKey=null;state.selectedVoucherId='';state.loyaltyData=null;clearReferral();toast(t(r.paymentStatus==='paid'?'cart.placed':r.paymentStatus==='free'?'loyalty.orderApplied':'order.pending'));location.hash='#/account';render();}catch(e){fail(e);}},
   async claim(f){try{const id=f.dataset.id;claimKeys[id] ||= key();await api('POST','/api/rewards/claim',{productId:+id,variantId:+f.variantId.value,delivery:f.delivery.value,requestKey:claimKeys[id]});delete claimKeys[id];toast(t('acc.claimed.ok'));render();}catch(e){fail(e);}},
-  async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
-  async confirmPayment(f){if(!confirm(t('admin.verify')))return;try{await api('POST',`/api/admin/orders/${f.dataset.id}/confirm`,{reference:f.reference.value,amount:+f.amount.value});toast(t('admin.saved'));render();}catch(e){fail(e);}},
-  async productRule(f){try{const n=k=>f[k].value===''?null:+f[k].value,b=k=>f[k].value===''?null:f[k].value==='1';await api('PUT',`/api/admin/product-rules/${f.dataset.id}`,{required:n('required'),rewardUnits:n('rewardUnits'),enabled:b('enabled'),ownCounts:b('ownCounts')});toast(t('admin.saved'));render();}catch(e){fail(e);}},
+  async paymentRef(f){try{await api('PATCH',`/api/orders/${f.dataset.id}`,{reference:f.reference.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}},
+  async confirmPayment(f){if(!confirm(t('admin.verify')))return;try{await api('POST',`/api/admin/orders/${f.dataset.id}/confirm`,{reference:f.reference.value,amount:+f.amount.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}},
+  async productRule(f){try{const n=k=>f[k].value===''?null:+f[k].value,b=k=>f[k].value===''?null:f[k].value==='1';await api('PUT',`/api/admin/product-rules/${f.dataset.id}`,{required:n('required'),rewardUnits:n('rewardUnits'),enabled:b('enabled'),ownCounts:b('ownCounts')});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}},
   async newProduct(f){
     const imageFile = f.elements.namedItem('imageFile').files[0];
     if (imageFile && !validProductImage(imageFile)) { toast(t('err.invalid_image'), true); return; }
@@ -1408,7 +1448,7 @@ const FORMS = {
       });
       if (imageFile) await api('PUT', `/api/admin/products/${id}/image`, imageFile);
       adminProductQuery = '';
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async newVariant(f){
@@ -1418,7 +1458,7 @@ const FORMS = {
       let imageUrl=f.elements.imageUrl.value.trim();
       if(file){const uploaded=await api('PUT',`/api/admin/showroom/${f.dataset.id}/media`,file);imageUrl=uploaded.url;}
       await api('POST',`/api/admin/products/${f.dataset.id}/variants`,{groupName:f.groupName.value.trim(),label:f.label.value.trim(),labelSw:f.labelSw.value.trim(),labelZh:f.labelZh.value.trim(),imageUrl,priceKes:+f.priceKes.value,stock:+f.stock.value});
-      catalogCache.clear();await loadProducts(true);toast(t('admin.saved'));const id=f.dataset.id;await render();const card=document.querySelector(`[data-form="product"][data-id="${id}"]`)?.closest('.product-editor-card');if(card){card.classList.add('is-open');card.querySelector('.product-open-editor').textContent=t('common.close');}
+      catalogCache.clear();await loadProducts(true);toast(t('admin.saved'));await refreshCurrentView();
     }catch(e){fail(e);}
   },
   async invite(f) {
@@ -1463,7 +1503,7 @@ const FORMS = {
         required: +f.required.value, rewardUnits: +f.rewardUnits.value, maxRewards: +f.maxRewards.value,
         ownCounts: scheme !== 'referral', enabled: f.enabled.checked, mixed: scheme === 'combined', paymentInstructions:f.paymentInstructions.value,
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async product(f) {
@@ -1500,13 +1540,13 @@ const FORMS = {
         const variantId = input.name.slice('variantImage-'.length);
         await api('PUT', `/api/admin/products/${id}/variants/${variantId}/image`, input.files[0]);
       }
-      toast(t('admin.saved')); await loadProducts(true); render();
+      toast(t('admin.saved')); await loadProducts(true); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async promo(f) {
     try {
       await api('POST', '/api/admin/promotions', { productId: +f.productId.value, pct: +f.pct.value,startsAt:f.startsAt.value?new Date(f.startsAt.value).toISOString():null,endsAt:f.endsAt.value?new Date(f.endsAt.value).toISOString():null });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async loyaltyRedeem(f) {
@@ -1538,7 +1578,7 @@ const FORMS = {
         pointsExpireDays: value('pointsExpireDays'), maxRedemptionsPerUser: value('maxRedemptionsPerUser'),
         deliveryFeeKes: value('deliveryFeeKes'),
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async loyaltyReward(f) {
@@ -1549,7 +1589,7 @@ const FORMS = {
         productId: f.rewardType.value === 'free_product' ? (f.productId.value || null) : null, inventoryLimit: Number(f.inventoryLimit.value || 0),
         validDays: Number(f.validDays.value || 30),
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async loyaltyRule(f) {
@@ -1561,7 +1601,7 @@ const FORMS = {
         startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : null,
         endsAt: f.endsAt.value ? new Date(f.endsAt.value).toISOString() : null,
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async loyaltyCampaign(f) {
@@ -1572,7 +1612,7 @@ const FORMS = {
         startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : null,
         endsAt: f.endsAt.value ? new Date(f.endsAt.value).toISOString() : null,
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
   async loyaltyAdjust(f) {
@@ -1580,7 +1620,7 @@ const FORMS = {
       await api('POST', '/api/admin/loyalty/adjustments', {
         userId: Number(f.userId.value), points: Number(f.points.value), reason: f.reason.value,
       });
-      toast(t('admin.saved')); render();
+      toast(t('admin.saved')); await refreshCurrentView();
     } catch (e) { fail(e); }
   },
 };
@@ -1668,27 +1708,28 @@ FORMS.review=async f=>{try{const files=[...f.elements.media.files];if(files.leng
 FORMS.businessLocation = async f => {
  try { const classifications = [...f.querySelectorAll('[name="classification"]:checked')].map(c=>+c.value);
  if (!classifications.length) throw new Error(t('locations.required'));
- await api('PUT', `/api/admin/locations/${f.dataset.id}`, {name:f.elements.locationName.value,address:f.elements.address.value,active:f.elements.active.checked,classifications});toast(t('admin.saved'));await render();
+ await api('PUT', `/api/admin/locations/${f.dataset.id}`, {name:f.elements.locationName.value,address:f.elements.address.value,active:f.elements.active.checked,classifications});toast(t('admin.saved'));await refreshCurrentView();
  } catch(e) { fail(e); }
 };
-FORMS.locationClassification = async f => {try {await api('POST','/api/admin/location-classifications',{name:f.elements.className.value,description:f.elements.description.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
+FORMS.locationClassification = async f => {try {await api('POST','/api/admin/location-classifications',{name:f.elements.className.value,description:f.elements.description.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-form="distributorApplication"] button,[data-form="pickupPointApplication"] button[name="intent"]');if(b)b.form.dataset.intent=b.value;});
-FORMS.distributorApplication=async f=>{try{const answers=Object.fromEntries([...f.querySelectorAll('[data-question]')].map(x=>[x.dataset.question,x.value]));await api('PUT','/api/distributor-application',{answers,submit:f.dataset.intent==='submit',acceptTerms:f.acceptTerms.checked});await render();}catch(e){fail(e);}};
+FORMS.distributorApplication=async f=>{try{const submit=f.dataset.intent==='submit';const answers=Object.fromEntries([...f.querySelectorAll('[data-question]')].map(x=>[x.dataset.question,x.value]));await api('PUT','/api/distributor-application',{answers,submit,acceptTerms:f.acceptTerms.checked});toast(submit?t('admin.saved'):t('admin.saved'));if(submit)await refreshCurrentView();}catch(e){fail(e);}};
 FORMS.pickupPointApplication=async f=>{try{
  const value=name=>f.elements[name]?.value?.trim()||'';
  const consents=Object.fromEntries([...f.querySelectorAll('[data-consent]')].map(el=>[el.dataset.consent,el.checked]));
  const business=value('applicantType')==='business';
  const body={submit:f.dataset.intent==='submit',applicantType:value('applicantType'),applicantName:value('applicantName'),applicantPhone:value('applicantPhone'),applicantAltPhone:value('applicantAltPhone'),applicantIdentifier:value('applicantIdentifier'),businessName:business?value('businessName'):'',businessRegistrationNumber:business?value('businessRegistrationNumber'):'',businessContactName:business?value('businessContactName'):'',businessPhone:business?value('businessPhone'):'',proposedStationName:value('proposedStationName'),stationDescription:value('stationDescription'),physicalAddress:value('physicalAddress'),county:value('county'),town:value('town'),neighbourhood:value('neighbourhood'),buildingUnit:value('buildingUnit'),operatingDays:value('operatingDays'),openingTime:value('openingTime'),closingTime:value('closingTime'),alternativeContact:value('alternativeContact'),stationPhone:value('stationPhone'),stationEmail:value('stationEmail'),latitude:value('latitude'),longitude:value('longitude'),locationAccuracy:value('locationAccuracy'),consents,operationalInformation:{capacity:value('capacity'),attendant:value('attendant'),storageSecurity:value('storageSecurity'),additional:value('additional'),canReceiveDeliveries:Boolean(f.elements.canReceiveDeliveries?.checked)}};
  if(body.submit){const missing=[['applicantName','full legal name'],['applicantPhone','primary phone'],['applicantIdentifier','ID or registration number'],['proposedStationName','station name'],['physicalAddress','physical address'],['county','county'],['town','town'],['latitude','GPS location'],['longitude','GPS location']].filter(([name])=>!body[name]);if(missing.length||Object.values(consents).some(value=>value!==true)){toast(t('pickup.completeRequired'),true);return;}}
- await api('PUT','/api/pickup-point/application',body);toast(body.submit?t('pickup.submitted'):t('pickup.draftSaved'));await render();
+ await api('PUT','/api/pickup-point/application',body);toast(body.submit?t('pickup.submitted'):t('pickup.draftSaved'));if(body.submit)await refreshCurrentView();
  }catch(e){fail(e);}};
-FORMS.distributorConfig=async f=>{try{await api('PUT','/api/admin/distributor-recruitment',{title:f.title.value,content:f.content.value,terms:f.terms.value,accepting:f.accepting.checked,questions:JSON.parse(f.questions.value)});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
-FORMS.distributorReview=async f=>{try{await api('PATCH',`/api/admin/distributor-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
-FORMS.pickupApprove=async f=>{try{await api('POST',`/api/admin/pickup-point-applications/${f.dataset.id}/approve`,{});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
-FORMS.pickupReview=async f=>{try{await api('PATCH',`/api/admin/pickup-point-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
-FORMS.pickupStockRequest=async f=>{try{await api('POST','/api/pickup-point/stock-requests',{stationId:+f.stationId.value,variantId:+f.variantId.value,quantity:+f.quantity.value,reason:f.reason.value});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
-FORMS.pickupCommissionRule=async f=>{try{await api('PUT','/api/admin/pickup-commissions/rules',{pickupPointId:+f.dataset.pointId,productId:+f.dataset.productId,rateType:f.rateType.value,rateValue:Number(f.rateValue.value),active:f.active.checked});toast(t('admin.saved'));await render();}catch(e){fail(e);}};
+FORMS.distributorConfig=async f=>{try{await api('PUT','/api/admin/distributor-recruitment',{title:f.title.value,content:f.content.value,terms:f.terms.value,accepting:f.accepting.checked,questions:JSON.parse(f.questions.value)});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.distributorReview=async f=>{try{await api('PATCH',`/api/admin/distributor-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.pickupApprove=async f=>{try{await api('POST',`/api/admin/pickup-point-applications/${f.dataset.id}/approve`,{});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.pickupReview=async f=>{try{await api('PATCH',`/api/admin/pickup-point-applications/${f.dataset.id}`,{status:f.status.value,message:f.message.value,notes:f.notes.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.pickupStockRequest=async f=>{try{await api('POST','/api/pickup-point/stock-requests',{stationId:+f.stationId.value,variantId:+f.variantId.value,quantity:+f.quantity.value,reason:f.reason.value});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.pickupCommissionRule=async f=>{try{await api('PUT','/api/admin/pickup-commissions/rules',{pickupPointId:+f.dataset.pointId,productId:+f.dataset.productId,rateType:f.rateType.value,rateValue:Number(f.rateValue.value),active:f.active.checked});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
+FORMS.pickupCommissionGlobalRule=async f=>{try{await api('PUT','/api/admin/pickup-commissions/global-rule',{productId:+f.dataset.productId,rateType:f.rateType.value,rateValue:Number(f.rateValue.value),active:f.active.checked});toast(t('admin.saved'));await refreshCurrentView();}catch(e){fail(e);}};
 
 ACTIONS.capturePickupGps=(_,el)=>{const f=el.form,status=f.querySelector('[data-gps-status]'),preview=f.querySelector('[data-gps-preview]');if(!navigator.geolocation){status.textContent=t('pickup.locationUnsupported');return;}status.textContent=t('pickup.locationRequesting');el.disabled=true;navigator.geolocation.getCurrentPosition(position=>{f.elements.latitude.value=position.coords.latitude.toFixed(7);f.elements.longitude.value=position.coords.longitude.toFixed(7);f.elements.locationAccuracy.value=Number(position.coords.accuracy||0).toFixed(1);status.textContent=t('pickup.locationCaptured',{lat:f.elements.latitude.value,lon:f.elements.longitude.value});preview.textContent=t('pickup.locationAccuracy',{accuracy:f.elements.locationAccuracy.value});el.disabled=false;},()=>{status.textContent=t('pickup.locationFailed');el.disabled=false;},{enableHighAccuracy:true,timeout:15000,maximumAge:0});};
 document.addEventListener('click',e=>{const step=e.target.closest('[data-pickup-step]');if(step){const form=step.form;form.querySelectorAll('[data-pickup-step]').forEach(button=>button.setAttribute('aria-selected',String(button===step)));form.querySelectorAll('[data-pickup-step-panel]').forEach(panel=>panel.hidden=panel.dataset.pickupStepPanel!==step.dataset.pickupStep);return;}const next=e.target.closest('[data-pickup-next],[data-pickup-prev]');if(!next)return;const form=next.form,steps=[...form.querySelectorAll('[data-pickup-step]')],current=Math.max(0,steps.findIndex(button=>button.getAttribute('aria-selected')==='true')),direction=next.hasAttribute('data-pickup-next')?1:-1;steps[Math.min(steps.length-1,Math.max(0,current+direction))]?.click();});
@@ -1895,6 +1936,20 @@ document.addEventListener('change',e=>{
 document.addEventListener('click',e=>{const marker=e.target.closest('[data-pickup-map-select]');if(!marker)return;const form=marker.closest('form'),radio=[...(form?.querySelectorAll('input[name="pickupLocationId"]')||[])].find(input=>String(input.value)===String(marker.dataset.pickupMapSelect));if(radio){radio.checked=true;radio.dispatchEvent(new Event('change',{bubbles:true}));}});
 document.addEventListener('error', e => {
   const image = e.target;
+  if (image instanceof HTMLImageElement && image.matches('.pickup-map-tile')) {
+    const fallback = Number(image.dataset.tileFallback || 0);
+    const z = image.dataset.tileZ, x = image.dataset.tileX, y = image.dataset.tileY;
+    if (fallback === 0) {
+      image.dataset.tileFallback = '1';
+      image.src = `https://tile.openstreetmap.de/${z}/${x}/${y}.png`;
+    } else if (fallback === 1) {
+      image.dataset.tileFallback = '2';
+      image.src = `https://tile.openstreetmap.fr/osmfr/${z}/${x}/${y}.png`;
+    } else {
+      image.remove();
+    }
+    return;
+  }
   if (!(image instanceof HTMLImageElement) || !image.matches('[data-product-image]')) return;
   const container = image.closest('.art, .cart-product-art, .product-admin-image, .variant-editor-image');
   if (!container) return;
