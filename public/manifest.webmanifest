@@ -1,1 +1,1 @@
-{"name":"Charm Shop","short_name":"Charm Shop","start_url":"/","scope":"/","display":"standalone","background_color":"#f7f8ff","theme_color":"#3212a2","icons":[{"src":"/charm-shop-icon.png","sizes":"768x768","type":"image/png","purpose":"any"}]}
+{"name":"Sokogo Marketplace","short_name":"Sokogo","start_url":"/","scope":"/","display":"standalone","background_color":"#f7f9fc","theme_color":"#0B1F3A","icons":[{"src":"/sokogo-icon.svg","sizes":"192x192","type":"image/svg+xml","purpose":"any maskable"}]}

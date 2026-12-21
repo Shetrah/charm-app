@@ -11,7 +11,7 @@ const { saveProductImage, removeProductImage } = require('./storage');
 const loyalty = require('./loyalty-test');
 
 async function createApp({ dbFile } = {}) {
-  const demo = process.env.CHARM_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production';
+  const demo = (process.env.SOKOGO_DEMO_PAYMENTS || process.env.CHARM_DEMO_PAYMENTS) === '1' && process.env.NODE_ENV !== 'production';
   const db = await db0.open(process.env.NODE_ENV === 'test' ? dbFile : undefined);
   try {
     if(!demo && await db.prepare("SELECT 1 FROM orders WHERE payment_ref LIKE 'DEMO-%' AND payment_status='paid'").get()) throw new Error('Demo orders found. Use a separate clean DB_FILE for real payments.');
@@ -58,7 +58,7 @@ async function createApp({ dbFile } = {}) {
   };
   const audit=(id,action,details)=>db.prepare('INSERT INTO admin_audit(admin_id,action,details) VALUES(?,?,?)').run(id,action,JSON.stringify(details));
   const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
-  const validCategory = value => value == null || ['personal','household','automotive','other'].includes(value);
+  const validCategory = value => value == null || (typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100);
   const publicUser = u => ({
     id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, lang: u.lang, referralCode: u.referral_code, referredBy: u.referred_by,
   });
@@ -309,7 +309,7 @@ async function createApp({ dbFile } = {}) {
         entry.points_delta,entry.entry_type,entry.status,entry.description,entry.order_id,entry.created_at]),
     ];
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="charm-loyalty-ledger.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="sokogo-loyalty-ledger.csv"');
     res.end(rows.map(row => row.map(quote).join(',')).join('\r\n'));
   }));
   app.post('/api/admin/loyalty/adjustments', requireAdmin, handle(async (req, res) => {
@@ -384,7 +384,7 @@ async function createApp({ dbFile } = {}) {
       if (active !== undefined) await db.prepare('UPDATE products SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
       if(imageUrl!==undefined) {if(typeof imageUrl!=='string'||imageUrl.length>1000|| (imageUrl&&!/^https:\/\//i.test(imageUrl)))throw new RuleError('invalid_input');await db.prepare('UPDATE products SET image_url=? WHERE id=?').run(imageUrl,id);}
       if(name!==undefined||description!==undefined||category!==undefined) {
-        if(typeof name!=='string'||!name.trim()||name.length>100||typeof description!=='string'||description.length>2000||!['personal','household','automotive','other'].includes(category))throw new RuleError('invalid_input');
+        if(typeof name!=='string'||!name.trim()||name.length>100||typeof description!=='string'||description.length>2000||!validCategory(category))throw new RuleError('invalid_input');
         await db.prepare('UPDATE products SET name_en=?,desc_en=?,category=? WHERE id=?').run(name.trim(),description,category,id);
       }
       for (const v of variants) {
@@ -511,7 +511,7 @@ async function createApp({ dbFile } = {}) {
   }));
   app.post('/api/admin/products',requireAdmin,handle(async(req,res)=>{
     const b=req.body||{}, name=String(b.name||'').trim(), label=String(b.label||'').trim(), desc=String(b.description||''), imageUrl=String(b.imageUrl||'').trim();
-    if(!name||name.length>100||desc.length>2000||!label||label.length>100||!Number.isInteger(b.priceKes)||b.priceKes<1||!Number.isInteger(b.stock)||b.stock<0||!['personal','household','automotive','other'].includes(b.category)||imageUrl.length>1000||(imageUrl&&!/^https:\/\//i.test(imageUrl)))throw new RuleError('invalid_input');
+    if(!name||name.length>100||desc.length>2000||!label||label.length>100||!Number.isInteger(b.priceKes)||b.priceKes<1||!Number.isInteger(b.stock)||b.stock<0||!validCategory(b.category)||imageUrl.length>1000||(imageUrl&&!/^https:\/\//i.test(imageUrl)))throw new RuleError('invalid_input');
     const id=await db.transaction(async()=>{const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+crypto.randomBytes(3).toString('hex');const id=(await db.prepare('INSERT INTO products(slug,category,name_en,name_sw,name_zh,desc_en,desc_sw,desc_zh,image_url) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id').get(slug,b.category,name,b.nameSw||name,b.nameZh||name,desc,b.descSw||desc,b.descZh||desc,imageUrl)).id;await db.prepare('INSERT INTO variants(product_id,label_en,label_sw,label_zh,price_kes,stock) VALUES(?,?,?,?,?,?)').run(id,label,b.labelSw||label,b.labelZh||label,b.priceKes,b.stock);await audit(req.user.id,'product_create',{id});return id;})();res.status(201).json({id});
   }));
   app.post('/api/admin/products/:id/variants',requireAdmin,handle(async(req,res)=>{
@@ -577,9 +577,9 @@ module.exports = { createApp };
 if (require.main === module) {
   const port = process.env.PORT || 3000;
   createApp().then(({ app }) => {
-    app.listen(port, () => console.log(`Charm running on http://localhost:${port}`));
+    app.listen(port, () => console.log(`Sokogo running on http://localhost:${port}`));
   }).catch(error => {
-    console.error('Charm startup failed', error);
+    console.error('Sokogo startup failed', error);
     process.exitCode = 1;
   });
 }

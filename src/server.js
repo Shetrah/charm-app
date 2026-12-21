@@ -34,7 +34,7 @@ function ruleError(error) {
 }
 
 async function createApp() {
-  const demo = process.env.CHARM_DEMO_PAYMENTS === '1' && process.env.NODE_ENV !== 'production';
+  const demo = (process.env.SOKOGO_DEMO_PAYMENTS || process.env.CHARM_DEMO_PAYMENTS) === '1' && process.env.NODE_ENV !== 'production';
   const db = db0.open();
   await db0.initialize(db);
 
@@ -130,7 +130,7 @@ async function createApp() {
   });
   const checkDb = result => db0.throwIfError(result);
   const validDate = value => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
-  const validCategory = value => value == null || ['personal', 'household', 'automotive', 'other'].includes(value);
+  const validCategory = value => value == null || (typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100);
   const validFulfillmentField = (value, max = 160) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 
   async function authorizedPickupLocations() {
@@ -434,7 +434,7 @@ async function createApp() {
     const reviewerIds = [...new Set(reviewRows.map(review => review.user_id).filter(Boolean))];
     const reviewers = reviewerIds.length ? checkDb(await db.from('users').select('id,name').in('id', reviewerIds)) : [];
     const reviewerNames = new Map(reviewers.map(user => [user.id, user.name]));
-    const reviews = reviewRows.map(review => ({ ...review, authorName: reviewerNames.get(review.user_id) || 'Charm customer', verified: true }));
+    const reviews = reviewRows.map(review => ({ ...review, authorName: reviewerNames.get(review.user_id) || 'Sokogo customer', verified: true }));
     let eligible = [];
     if (req.user) {
       const orders = checkDb(await db.from('orders').select('id').eq('user_id', req.user.id).eq('status', 'delivered').in('payment_status', ['paid', 'free']));
@@ -761,7 +761,7 @@ async function createApp() {
       }),
     ];
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="charm-loyalty-ledger.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="sokogo-loyalty-ledger.csv"');
     res.end(rows.map(row => row.map(escapeCsv).join(',')).join('\r\n'));
   }));
 
@@ -1038,7 +1038,7 @@ async function createApp() {
       typeof body.descriptions[language] !== 'string' || body.descriptions[language].length > 2000))) throw new RuleError('invalid_input');
     if (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100)) throw new RuleError('invalid_input');
     if (body.description !== undefined && (typeof body.description !== 'string' || body.description.length > 2000)) throw new RuleError('invalid_input');
-    if (body.category !== undefined && !['personal', 'household', 'automotive', 'other'].includes(body.category)) throw new RuleError('invalid_input');
+    if (body.category !== undefined && !validCategory(body.category)) throw new RuleError('invalid_input');
     for (const variant of body.variants || []) {
       if ((variant.groupName !== undefined && (typeof variant.groupName !== 'string' || variant.groupName.length > 200)) || (variant.label !== undefined && (typeof variant.label !== 'string' || !variant.label.trim() || variant.label.length > 100))) throw new RuleError('invalid_input');
       if (!Number.isInteger(variant.priceKes) || variant.priceKes < 1 ||
@@ -1261,7 +1261,7 @@ async function createApp() {
     const imageUrl = String(body.imageUrl || '').trim();
     if (!name || name.length > 100 || description.length > 2000 || !label || label.length > 100 ||
         !Number.isInteger(body.priceKes) || body.priceKes < 1 || !Number.isInteger(body.stock) ||
-        body.stock < 0 || !['personal', 'household', 'automotive', 'other'].includes(body.category) ||
+        body.stock < 0 || !validCategory(body.category) ||
         imageUrl.length > 1000 || (imageUrl && !/^https:\/\//i.test(imageUrl))) throw new RuleError('invalid_input');
     const productId = checkDb(await db.rpc('create_product', {
       p_admin_id: req.user.id,
@@ -1367,9 +1367,9 @@ module.exports = { createApp };
 if (require.main === module) {
   const port = process.env.PORT || 3000;
   createApp().then(({ app }) => {
-    app.listen(port, () => console.log(`Charm running on http://localhost:${port}`));
+    app.listen(port, () => console.log(`Sokogo running on http://localhost:${port}`));
   }).catch(error => {
-    console.error('Charm startup failed', error);
+    console.error('Sokogo startup failed', error);
     process.exitCode = 1;
   });
 }

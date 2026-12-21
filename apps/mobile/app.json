@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Charm",
-    "slug": "charm-commerce",
-    "scheme": "charm",
+    "name": "Sokogo",
+    "slug": "sokogo-marketplace",
+    "scheme": "sokogo",
     "version": "0.1.0",
     "orientation": "portrait",
     "plugins": [

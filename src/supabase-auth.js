@@ -77,7 +77,7 @@ async function ensureProfileForAuthUser(db, authUser, password) {
   const emailName = email.split('@')[0].replace(/[._+-]+/g, ' ').trim();
   const name = typeof metadata.name === 'string' && metadata.name.trim().length <= 100
     ? metadata.name.trim()
-    : (emailName.slice(0, 100) || 'Charm customer');
+    : (emailName.slice(0, 100) || 'Sokogo customer');
   const phone = typeof metadata.phone === 'string' && metadata.phone.length <= 40
     ? metadata.phone
     : null;

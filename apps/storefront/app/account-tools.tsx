@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from 'react';
-import type {Product} from '@charm/contracts';
+import type {Product} from '@sokogo/contracts';
 interface Reward {id:number;name:string;description:string;reward_type:string;product_id:number|null;points_cost:number;}
 interface Voucher {id:number;name:string;code:string;status:string;}
 interface Wallet {balance:number;availablePoints?:number;vouchers:Voucher[];}

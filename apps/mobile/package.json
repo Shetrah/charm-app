@@ -1,5 +1,5 @@
 {
-  "name": "@charm/mobile",
+  "name": "@sokogo/mobile",
   "version": "0.1.0",
   "private": true,
   "main": "expo-router/entry",
@@ -20,7 +20,7 @@
     "react-native-screens": "~4.24.0",
     "react-native-safe-area-context": "~5.6.2",
     "@supabase/supabase-js": "2.120.1",
-    "@charm/contracts": "workspace:*",
+    "@sokogo/contracts": "workspace:*",
     "react-dom": "19.2.0"
   },
   "devDependencies": {

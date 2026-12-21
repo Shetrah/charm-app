@@ -292,7 +292,7 @@ async function seed(db) {
     const password = process.env.ADMIN_PASSWORD;
     if (!password || password.length < 12 || !process.env.ADMIN_EMAIL) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) before initial startup');
     await db.prepare(`INSERT INTO users (name, email, password_hash, role, referral_code) VALUES (?, ?, ?, 'admin', ?)`)
-      .run('Charm Admin', email, hashPassword(password), await newReferralCode(db, 'Admin'));
+      .run('Sokogo Admin', email, hashPassword(password), await newReferralCode(db, 'Admin'));
   });
   await initialize();
 }

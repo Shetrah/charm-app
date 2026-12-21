@@ -419,7 +419,7 @@ DECLARE
 BEGIN
   IF product_name IS NULL OR product_name='' OR length(product_name)>100 OR
      length(COALESCE(p_product->>'description',''))>2000 OR
-     p_product->>'category' NOT IN ('personal','household','automotive','other') OR
+     trim(COALESCE(p_product->>'category','')) = '' OR length(trim(p_product->>'category')) > 100 OR
      variant_label IS NULL OR variant_label='' OR length(variant_label)>100 OR
      (p_product->>'priceKes')::INTEGER<1 OR (p_product->>'stock')::INTEGER<0 THEN
     RAISE EXCEPTION 'invalid_input';

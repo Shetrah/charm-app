@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-labelledby="title">
+  <title id="title">Sokogo</title>
+  <rect width="192" height="192" rx="42" fill="#0B1F3A"/>
+  <circle cx="96" cy="96" r="62" fill="#13B5A5"/>
+  <path d="M126 68c-10-13-24-20-41-20-22 0-38 11-38 27 0 17 15 23 41 29 24 6 38 13 38 33 0 22-19 37-47 37-23 0-42-10-55-27" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="137" cy="55" r="10" fill="#FFB547"/>
+</svg>

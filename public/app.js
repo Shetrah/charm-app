@@ -1,5 +1,6 @@
-/* Charm storefront and admin. Vanilla JS, no build step. */
+/* Sokogo marketplace storefront and admin. Vanilla JS, no build step. */
 (() => {
+const BRAND_NAME = 'Sokogo';
 const LOCALE_TAG = { en: 'en-KE', sw: 'sw-KE', zh: 'zh-CN' };
 const ICONS = {
   store: '<path d="M3 10h18l-1.5-6h-15L3 10Z"/><path d="M5 10v10h14V10M9 20v-6h6v6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/>',
@@ -41,6 +42,14 @@ const productIcon = product => ({
   'shower-gel': 'bottle', shampoo: 'bottle', handwash: 'bottle',
   laundry: 'droplet', dishwash: 'droplet', interior: 'car', 'tire-wax': 'car', windshield: 'car',
 }[product.slug] || 'box');
+const categoryIcon = category => ({ personal: 'bottle', household: 'droplet', automotive: 'car' }[String(category).toLowerCase()] || 'box');
+const categoryLabel = value => {
+  const key = `cat.${value}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  return String(value || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+};
+const catalogCategories = () => [...new Set(state.products.map(product => String(product.category || '').trim()).filter(Boolean))].sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), LOCALE_TAG[lang]));
 const validProductImage = file => ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 4 * 1024 * 1024;
 function imageUploadField(name, previewId, label, { variant = false } = {}) {
   const variantAttribute = variant ? 'data-variant-image-file' : '';
@@ -72,13 +81,15 @@ const localeLoads = {};
 let search='', category='all', checkoutKey=null, claimKeys={}, redeemKeys={};
 let heroIndex = 0, heroTimer = null, adminProductQuery = '', productGallery = null;
 const key=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-let lang = localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
+let lang = localStorage.getItem('sokogo_lang') || localStorage.getItem('charm_lang') || (navigator.language || 'en').slice(0, 2);
 if (!['en', 'sw', 'zh'].includes(lang)) lang = 'en';
-let hasSavedLanguage = ['en', 'sw', 'zh'].includes(localStorage.getItem('charm_lang'));
+let hasSavedLanguage = ['en', 'sw', 'zh'].includes(localStorage.getItem('sokogo_lang') || localStorage.getItem('charm_lang'));
+const brandText = value => String(value).replace(/infinite\s+charm/gi, BRAND_NAME).replace(/charm/gi, BRAND_NAME);
 const t = (key, vars = {}) => {
   let s = (I18N[lang] && I18N[lang][key]) ?? (I18N.en && I18N.en[key]) ?? key;
   for (const k in vars) s = s.replace(`{${k}}`, vars[k]);
-  return s;
+  if (s === key && key.startsWith('cat.')) s = key.slice(4).replace(/[-_]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+  return brandText(s);
 };
 async function loadLang(l) {
  if (I18N[l]) return I18N[l];
@@ -90,12 +101,12 @@ const when = s => new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`)
   .toLocaleString(LOCALE_TAG[lang], { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---------- state ----------
-let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
+let storedCart=[];try{const raw=JSON.parse(localStorage.getItem('sokogo_cart')||localStorage.getItem('charm_cart')||'[]');if(Array.isArray(raw))storedCart=raw.filter(x=>Number.isInteger(x?.variantId)&&Number.isInteger(x?.qty)&&x.qty>0&&x.qty<=50);}catch{}
 const state = { user:null,meLoaded:false,products:[],settings:null,cart:storedCart,apiIssue:null,loyaltyData:null,selectedVoucherId:'',pickupLocations:[],pickupLocationsLoaded:false };
-let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('charm_ref') || '';
-if (pendingRef) localStorage.setItem('charm_ref', pendingRef);
-const clearReferral=()=>{pendingRef='';localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
-const saveCart = () => localStorage.setItem('charm_cart', JSON.stringify(state.cart));
+let pendingRef = new URLSearchParams(location.search).get('ref') || localStorage.getItem('sokogo_ref') || localStorage.getItem('charm_ref') || '';
+if (pendingRef) localStorage.setItem('sokogo_ref', pendingRef);
+const clearReferral=()=>{pendingRef='';localStorage.removeItem('sokogo_ref');localStorage.removeItem('charm_ref');const u=new URL(location.href);u.searchParams.delete('ref');history.replaceState(null,'',u);};
+const saveCart = () => localStorage.setItem('sokogo_cart', JSON.stringify(state.cart));
 const landingRouteFor = user => user?.role === 'admin'
   ? '#/admin'
   : user?.role === 'pickup_point'
@@ -176,7 +187,7 @@ function renderChrome() {
   document.getElementById('lang').setAttribute('aria-label', t('lang.label'));
   document.getElementById('lang').value = lang;
   document.documentElement.lang = lang;
-  document.title = `Charm Shop · ${route === 'pickup-point' ? t('pickup.dashboard') : t('nav.' + route) || ''}`.trim();
+  document.title = `${BRAND_NAME} Marketplace · ${route === 'pickup-point' ? t('pickup.dashboard') : t('nav.' + route) || ''}`.trim();
 }
 
 function currentRoute() {
@@ -270,9 +281,7 @@ async function render() {
     footer.innerHTML = route.name === 'admin' ? '' : publicFooter();
     return;
   }
-  if (route.name === 'shop' && ['all', 'personal', 'household', 'automotive', 'other'].includes(route.params.get('category'))) {
-    category = route.params.get('category');
-  }
+  if (route.name === 'shop') category = route.params.get('category') || 'all';
   if (seq !== renderSeq) return;
   renderChrome();
   let html;
@@ -402,7 +411,7 @@ function productCard(p, featured = false, hidden = false) {
   return `<article class="card product-card${featured ? ' featured-product-card' : ''}" data-shop-category="${esc(p.category)}" data-shop-search="${esc(searchText)}" ${hidden ? 'hidden' : ''}>
     ${art}
     ${featured ? `<span class="featured-label">${icon('sparkle', 15)}${t('shop.featuredPick')}</span>` : ''}
-    <span class="cat">${esc(t('cat.' + p.category))}</span>
+    <span class="cat">${esc(categoryLabel(p.category))}</span>
     <div class="row"><h3><a href="#/product?id=${p.id}" data-act="viewProduct" data-id="${p.id}">${esc(p.name)}</a></h3>${p.promoPct ? `<span class="badge">${t('shop.off', { pct: p.promoPct })}</span>` : ''}</div>
     <button type="button" data-act="reviews" data-id="${p.id}">${t('ui.extra0')}</button><p class="purchase-popularity"><span aria-hidden="true">${'&#9733;'.repeat(p.purchaseCount ? Math.max(1,Math.ceil(5*p.purchaseCount/Math.max(1,...state.products.map(x=>x.purchaseCount||0)))):0)}${'&#9734;'.repeat(5-(p.purchaseCount ? Math.max(1,Math.ceil(5*p.purchaseCount/Math.max(1,...state.products.map(x=>x.purchaseCount||0)))):0))}</span> ${t('shop.popularityCount',{n:p.purchaseCount||0})}</p><p class="muted product-description">${esc(p.description)}</p>
     <div class="foot"><div class="price"></div>
@@ -419,7 +428,7 @@ function carouselView() {
   return `<section class="hero-carousel" id="home-carousel" role="region" aria-roledescription="carousel" aria-label="${t('shop.carouselLabel')}">
       ${slides.map((slide, i) => `<article class="carousel-slide" data-slide aria-roledescription="slide" aria-label="${t('shop.slideLabel', { n: i + 1, total: slides.length })}" ${i === heroIndex ? '' : 'hidden'}>
         <img class="carousel-art" src="${slide.image}" alt="" aria-hidden="true">
-        <div class="carousel-copy"><span class="chip">CHARM / EVERYDAY CARE</span><h1>${esc(slide.title)}</h1><p>${esc(slide.body)}</p><a class="btn hero-link" href="#/shop">${esc(slide.cta)}${icon('arrowRight', 17)}</a></div>
+        <div class="carousel-copy"><span class="chip">SOKOGO / MARKETPLACE</span><h1>${esc(slide.title)}</h1><p>${esc(slide.body)}</p><a class="btn hero-link" href="#/shop">${esc(slide.cta)}${icon('arrowRight', 17)}</a></div>
       </article>`).join('')}
       <div class="carousel-controls">
         <button type="button" class="carousel-arrow" data-act="carouselPrev" aria-label="${t('shop.carouselPrev')}">${icon('chevronLeft', 20)}</button>
@@ -429,8 +438,10 @@ function carouselView() {
     </section>`;
 }
 function categorySection() {
+  const categories = catalogCategories();
+  if (!categories.length) return '';
   return `<section class="category-section" aria-labelledby="category-title"><div class="section-heading"><div><p class="eyebrow">${t('shop.categories')}</p><h2 id="category-title">${t('shop.categoryHeading')}</h2></div></div>
-    <div class="category-rail">${[['personal', 'bottle'], ['household', 'droplet'], ['automotive', 'car']].map(([value, symbol]) => `<button type="button" class="category-shortcut" data-act="setCategory" data-id="${value}">${icon(symbol, 22)}<span>${t('cat.' + value)}</span>${icon('arrowRight', 16)}</button>`).join('')}</div>
+    <div class="category-rail">${categories.map(value => `<button type="button" class="category-shortcut" data-act="setCategory" data-id="${esc(value)}">${icon(categoryIcon(value), 22)}<span>${esc(categoryLabel(value))}</span>${icon('arrowRight', 16)}</button>`).join('')}</div>
   </section>`;
 }
 function featuredSection() {
@@ -465,7 +476,7 @@ function shopView() {
   }).join('');
   return `<div class="shop-page">
     <section class="shop-intro"><div><p class="eyebrow">${icon('store',15)}${t('shop.catalogEyebrow')}</p><h1>${t('shop.pageTitle')}</h1><p>${t('shop.pageIntro')}</p></div><span class="shop-intro-art">${icon('bottle',54)}</span></section>
-    <div class="shop-toolbar"><form data-form="search" class="search">${icon('search', 19)}<input name="q" type="search" placeholder="${t('shop.search')}" value="${esc(search)}"><button>${t('shop.search')}</button></form><label class="shop-category-filter">${icon('grid',18)}<select id="category" aria-label="${t('shop.categories')}">${['all','personal','household','automotive','other'].map(c=>`<option value="${c}" ${c===category?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label></div>
+    <div class="shop-toolbar"><form data-form="search" class="search">${icon('search', 19)}<input name="q" type="search" placeholder="${t('shop.search')}" value="${esc(search)}"><button>${t('shop.search')}</button></form><label class="shop-category-filter">${icon('grid',18)}<select id="category" aria-label="${t('shop.categories')}"><option value="all" ${category==='all'?'selected':''}>${t('loyalty.allProducts')}</option>${catalogCategories().map(c=>`<option value="${esc(c)}" ${c===category?'selected':''}>${esc(categoryLabel(c))}</option>`).join('')}</select></label></div>
     <div class="shop-result-heading"><h2>${t('shop.catalogTitle')}</h2><span data-shop-count>${t('shop.productCount', { n: filtered.length })}</span></div>
     <div class="grid" data-shop-results>${cards}</div>
     <div class="empty" data-shop-empty ${filtered.length ? 'hidden' : ''}>${icon('box', 42)}<p>${esc(t('shop.empty'))}</p></div>
@@ -507,17 +518,17 @@ function faqView() {
   </article>`;
 }
 function publicFooter() {
-  const careLinks = [['personal', 'bottle'], ['household', 'droplet'], ['automotive', 'car']];
+  const careLinks = catalogCategories().map(value => [value, categoryIcon(value)]);
   return `<footer class="site-footer"><div class="footer-inner">
     <div class="footer-top">
-      <div class="footer-brand"><a href="#/home"><img src="/charm-logo.png" alt="Infinite Charm"></a><p>${t('footer.brandStory')}</p></div>
+      <div class="footer-brand"><a href="#/home"><img src="/sokogo-logo.svg" alt="Sokogo Marketplace"></a><p>${t('footer.brandStory')}</p></div>
       <section class="footer-callout"><span class="footer-callout-icon">${icon('sparkle',22)}</span><div><p class="footer-kicker">${t('footer.newHere')}</p><h2>${t('footer.discoverTitle')}</h2><p>${t('footer.discoverBody')}</p><a href="#/shop">${t('footer.explore')}${icon('arrowRight',16)}</a></div></section>
       <section class="footer-help"><span class="footer-callout-icon">${icon('help',22)}</span><div><p class="footer-kicker">${t('footer.needHelp')}</p><h2>${t('footer.helpTitle')}</h2><p>${t('footer.helpBody')}</p><a href="#/faq">${t('nav.faq')}${icon('arrowRight',16)}</a></div></section>
     </div>
     <div class="footer-links-grid">
       <section><h3>${t('footer.support')}</h3><a href="#/faq">${t('nav.faq')}</a><a href="#/account">${t('acc.orders')}</a><a href="#/cart">${t('nav.cart')}</a></section>
       <section><h3>${t('footer.charm')}</h3><a href="#/about">${t('nav.about')}</a><a href="#/shop">${t('nav.shop')}</a><a href="#/faq">${t('footer.payments')}</a></section>
-      <section><h3>${t('footer.care')}</h3>${careLinks.map(([category, symbol]) => `<a href="#/shop?category=${category}">${icon(symbol,16)}${t('cat.' + category)}</a>`).join('')}</section>
+      <section><h3>${t('footer.care')}</h3>${careLinks.map(([category, symbol]) => `<a href="#/shop?category=${encodeURIComponent(category)}">${icon(symbol,16)}${esc(categoryLabel(category))}</a>`).join('')}</section>
     </div>
     <div class="footer-bottom"><p>${t('footer.copyright', { year: new Date().getFullYear() })}</p><p>${t('footer.disclaimer')}</p><a href="#/faq">${t('footer.policies')}${icon('arrowRight',15)}</a></div>
   </div></footer>`;
@@ -979,7 +990,7 @@ async function adminLoyalty() {
         <form class="form loyalty-compact-form" data-form="loyaltyRule">
           <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
           <div class="grid2"><label>${t('loyalty.eventType')}<select name="eventType">${Object.entries(ruleLabels).map(([event,label]) => `<option value="${event}">${label}</option>`).join('')}</select></label><label>${t('loyalty.points')}<input name="points" type="number" min="0" value="0" required></label></div>
-          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<select name="category"><option value="">${t('loyalty.allProducts')}</option>${['personal','household','automotive','other'].map(category=>`<option value="${category}">${t('cat.'+category)}</option>`).join('')}</select></label></div>
+          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<input name="category" list="loyalty-categories" maxlength="100"><datalist id="loyalty-categories">${[...new Set(products.map(p=>p.category).filter(Boolean))].map(category=>`<option value="${esc(category)}">${esc(categoryLabel(category))}</option>`).join('')}</datalist></label></div>
           <div class="grid2"><label>${t('loyalty.multiplier')}<input name="multiplier" type="number" min="0" max="1000" step="0.1" value="1"></label><label>${t('loyalty.referralMinimum')}<input name="minOrderKes" type="number" min="0" value="0"></label></div>
           <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div>
           <button>${t('loyalty.addRule')}</button>
@@ -988,7 +999,7 @@ async function adminLoyalty() {
       <section class="box"><div class="loyalty-section-title"><div><p class="eyebrow">${t('loyalty.campaignEyebrow')}</p><h3>${t('loyalty.campaigns')}</h3></div></div>
         <form class="form loyalty-compact-form" data-form="loyaltyCampaign">
           <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
-          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<select name="category"><option value="">${t('loyalty.allProducts')}</option>${['personal','household','automotive','other'].map(category=>`<option value="${category}">${t('cat.'+category)}</option>`).join('')}</select></label></div>
+          <div class="grid2"><label>${t('loyalty.productScope')}<select name="productId">${productOptions}</select></label><label>${t('loyalty.categoryScope')}<input name="category" list="loyalty-categories" maxlength="100"><datalist id="loyalty-categories">${[...new Set(products.map(p=>p.category).filter(Boolean))].map(category=>`<option value="${esc(category)}">${esc(categoryLabel(category))}</option>`).join('')}</datalist></label></div>
           <div class="grid2"><label>${t('loyalty.bonusPoints')}<input name="bonusPoints" type="number" min="0" value="0" required></label><label>${t('loyalty.multiplier')}<input name="multiplier" type="number" min="1" max="1000" step="0.1" value="1"></label></div>
           <div class="grid2"><label>${t('admin.starts')}<input name="startsAt" type="datetime-local"></label><label>${t('admin.ends')}<input name="endsAt" type="datetime-local"></label></div>
           <button>${t('loyalty.addCampaign')}</button>
@@ -1039,7 +1050,7 @@ async function distributorApplicationView(){
  const a = data.application || {};
  const op = a.operational_information || {};
  const savedConsents = a.consents || op.consents || {};
- const agreementIsDefault = data.activeAgreement?.title === 'Charm Pick-Up Point Operating Agreement';
+ const agreementIsDefault = /pick-?up point operating agreement/i.test(data.activeAgreement?.title || '');
  const input = (name, label, value = '', type = 'text', extra = '') => `<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
  const textarea = (name, label, value = '', extra = '') => `<label>${esc(label)}<textarea name="${name}" ${extra}>${esc(value)}</textarea></label>`;
  const dayOptions = [['mon','Mon'],['tue','Tue'],['wed','Wed'],['thu','Thu'],['fri','Fri'],['sat','Sat'],['sun','Sun']];
@@ -1140,6 +1151,8 @@ async function adminLocations() {
 async function adminProducts() {
   const { products } = await api('GET', `/api/admin/products?lang=${lang}`);
   const matches = products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(adminProductQuery));
+  const categories = [...new Set(products.map(p => String(p.category || '').trim()).filter(Boolean))].sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), LOCALE_TAG[lang]));
+  const categoryList = `<datalist id="admin-categories">${categories.map(c => `<option value="${esc(c)}">${esc(categoryLabel(c))}</option>`).join('')}</datalist>`;
   const otherLanguages = ['en', 'sw', 'zh'].filter(language => language !== lang);
   const create = `<section class="admin-product-tools">
       <div class="product-management-toolbar">
@@ -1154,7 +1167,7 @@ async function adminProducts() {
           <div class="new-product-fields">
             <label>${t('auth.name')}<input name="name" required maxlength="100"></label>
             <label>${t('admin.description')}<textarea name="description" maxlength="2000"></textarea></label>
-            <div class="grid2"><label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}">${t('cat.'+c)}</option>`).join('')}</select></label><label>${t('shop.small')}<input name="label" required maxlength="100"></label></div>
+            <div class="grid2"><label>${t('shop.categories')}<input name="category" list="admin-categories" required maxlength="100" placeholder="${t('shop.categories')}"></label><label>${t('shop.small')}<input name="label" required maxlength="100"></label></div>
             <div class="grid2"><label>${t('admin.price')}<input name="priceKes" type="number" min="1" required></label><label>${t('admin.stock')}<input name="stock" type="number" min="0" required></label></div>
           </div>
           <div class="new-product-image">
@@ -1165,13 +1178,13 @@ async function adminProducts() {
           <button class="primary">${icon('plus', 18)}${t('admin.addProduct')}</button>
         </form>
       </details>
-    </section>
+    </section>${categoryList}
     <div class="admin-product-grid">${products.map(p => `<article class="product-editor-card" data-product-card data-product-name="${esc(`${p.name} ${p.description}`.toLowerCase())}" ${`${p.name} ${p.description}`.toLowerCase().includes(adminProductQuery) ? '' : 'hidden'}>
       <form class="product-editor-form" data-form="product" data-id="${p.id}">
         <div class="product-editor-head">
           <div class="product-admin-image" id="image-preview-${p.id}">${p.imageUrl ? `<img data-product-image data-fallback="${productIcon(p)}" src="${esc(p.imageUrl)}" alt="" loading="lazy">` : icon(productIcon(p), 36)}</div>
           <div class="product-heading"><div class="row"><span class="badge off">#${p.id}</span><label class="chk"><input name="active" type="checkbox" ${p.active ? 'checked' : ''}>${t('admin.visible')}</label></div>
-            <h3>${esc(p.name)}</h3><small>${esc(t('cat.' + p.category))} · ${t('admin.variantCount', { n: p.variants.length })}</small><div class="product-class-summary">${[...new Set(p.variants.map(v=>v.groupName||t('showroom.defaultGroup')))].map(name=>`<span>${esc(name)}</span>`).join('')}</div><button type="button" class="primary product-open-editor" data-act="toggleProductEditor">${t('showroom.edit')}</button>
+            <h3>${esc(p.name)}</h3><small>${esc(categoryLabel(p.category))} · ${t('admin.variantCount', { n: p.variants.length })}</small><div class="product-class-summary">${[...new Set(p.variants.map(v=>v.groupName||t('showroom.defaultGroup')))].map(name=>`<span>${esc(name)}</span>`).join('')}</div><button type="button" class="primary product-open-editor" data-act="toggleProductEditor">${t('showroom.edit')}</button>
           </div>
         </div>
         <div class="product-image-fields">
@@ -1180,7 +1193,7 @@ async function adminProducts() {
         </div>
         <div class="product-edit-fields">
           <label>${t('auth.name')}<input name="name-${lang}" value="${esc(p.names[lang])}" required maxlength="100"></label>
-          <label>${t('shop.categories')}<select name="category">${['personal','household','automotive','other'].map(c=>`<option value="${c}" ${p.category===c?'selected':''}>${t('cat.'+c)}</option>`).join('')}</select></label>
+          <label>${t('shop.categories')}<input name="category" list="admin-categories" required maxlength="100" value="${esc(p.category || '')}"></label>
           <label class="product-description-field">${t('admin.description')}<textarea name="description-${lang}" maxlength="2000">${esc(p.descriptions[lang])}</textarea></label>
         </div>
         ${otherLanguages.map(language => `<input type="hidden" name="name-${language}" value="${esc(p.names[language])}"><input type="hidden" name="description-${language}" value="${esc(p.descriptions[language])}">`).join('')}
@@ -1246,7 +1259,7 @@ async function showroomView(id,variantId){
  const requestedGroup=currentRoute().params.get('group');
  const selectedGroup=exactSelected?fragranceOf(v):(requestedGroup&&groups.has(requestedGroup)?requestedGroup:null);
  const hierarchy=`<div class="showroom-option-builder"><div class="showroom-option-step"><span>01</span><h3>${t('showroom.chooseGroup')}</h3></div><div class="showroom-group-choices">${[...groups].map(([name,options])=>{const first=options.find(o=>o.stock>0)||options[0];return `<button type="button" class="showroom-group-choice ${name===selectedGroup?'selected':''}" data-act="selectShowroomOption" data-id="${p.id}" data-group="${esc(name)}" aria-pressed="${name===selectedGroup}">${first.imageUrl?`<img src="${esc(first.imageUrl)}" alt="" loading="lazy">`:icon('droplet',24)}<b>${esc(name)}</b><small>${options.length} ${t('showroom.options')}</small></button>`;}).join('')}</div><div class="showroom-option-step"><span>02</span><h3>${t('showroom.chooseOption')}</h3></div><div class="showroom-leaf-choices">${(groups.get(selectedGroup)||[]).map(option=>`<button type="button" class="showroom-leaf-choice ${exactSelected&&option.id===v.id?'selected':''}" data-act="selectShowroomOption" data-id="${p.id}" data-variant="${option.id}" aria-pressed="${exactSelected&&option.id===v.id}">${option.imageUrl?`<img src="${esc(option.imageUrl)}" alt="" loading="lazy">`:''}<span><b>${esc(option.label)}</b><small>${option.stock?t('cart.stockAvailable',{n:option.stock}):t('shop.soldout')}</small></span></button>`).join('')}</div><p class="showroom-selection-trail">${esc(p.name)} ${icon('chevronRight',12)} ${selectedGroup?esc(selectedGroup):t('showroom.chooseGroup')} ${icon('chevronRight',12)} <b>${exactSelected?esc(v.label):t('showroom.chooseOption')}</b></p></div>`;
- let recent=[];try{recent=JSON.parse(localStorage.getItem('charm_recent')||'[]');}catch{}localStorage.setItem('charm_recent',JSON.stringify([id,...recent.filter(x=>x!==id)].slice(0,12)));
+ let recent=[];try{recent=JSON.parse(localStorage.getItem('sokogo_recent')||localStorage.getItem('charm_recent')||'[]');}catch{}localStorage.setItem('sokogo_recent',JSON.stringify([id,...recent.filter(x=>x!==id)].slice(0,12)));
  return `<div class="showroom-page"><nav class="showroom-breadcrumb" aria-label="${t('nav.primary')}"><a href="#/shop">${icon('store',16)}${t('nav.shop')}</a>${icon('chevronRight',14)}<span>${esc(p.name)}</span></nav><section class="showroom-main product-card"><div class="showroom-gallery">${image?`<button class="art" data-act="openProductGallery"><img src="${esc(image)}" alt="${esc(p.name)}${exactSelected?' · '+esc(fragranceOf(v))+' · '+esc(v.label):''}"></button>`:`<div class="showroom-image-empty">${icon('bottle',48)}<p>${t(exactSelected?'showroom.noOptionImage':'showroom.chooseGroup')}</p></div>`}<div class="showroom-thumbnails">${media.filter(m=>m.type==='image').map(m=>`<button data-act="showroomImage" data-image="${esc(m.url)}"><img loading="lazy" src="${esc(m.url)}" alt="${esc(m.title)}"></button>`).join('')}</div><section class="showroom-image-details"><h2>${t('showroom.selectedDetails')}</h2><p class="distributor-copy">${esc(fields.overview||p.description)}</p><div class="showroom-education">${['benefits','usage','applications','ingredients','safety','storage','faq'].filter(k=>fields[k]).map(k=>`<details><summary>${t('showroom.'+k)}</summary><p>${esc(fields[k])}</p></details>`).join('')}</div></section></div><div class="showroom-purchase"><div class="showroom-product-meta"><span class="cat">${t('cat.'+p.category)}</span><span class="badge ${v.stock?'ok':'off'}">${v.stock?t('cart.stockAvailable',{n:v.stock}):t('shop.soldout')}</span></div><h1>${esc(p.name)}</h1><p class="showroom-variant-title">${exactSelected?esc(v.label):t('showroom.chooseOption')}</p><div class="showroom-price-line" ${exactSelected?'':'hidden'}><strong class="price">${money(v.priceNowKes)}</strong>${v.priceNowKes<v.priceKes?`<span class="was">${money(v.priceKes)}</span><span class="badge">${t('shop.off',{pct:p.promoPct})}</span>`:''}</div>${exactSelected&&pricePer?`<p class="showroom-unit-price">${esc(pricePer)}</p>`:''}${hierarchy}<select hidden aria-hidden="true" tabindex="-1" data-showroom-variant data-product="${p.id}" data-variant-select>${p.variants.map(x=>`<option value="${x.id}" ${x.id===v.id?'selected':''} data-image="${esc(x.imageUrl||p.imageUrl)}" data-label="${esc(x.label)}">${esc(x.label)} · ${money(x.priceNowKes)} · ${x.stock}</option>`).join('')}</select><p>${Object.entries(details).filter(([k])=>!['groupName','volumeMl','weightGrams','translations'].includes(k)).map(([k,value])=>`${esc(t('showroom.'+k))}: ${esc(value)}`).join(' · ')}</p><label>${t('showroom.quantity')}<input data-showroom-qty type="number" value="1" min="1" max="${Math.min(50,v.stock)}" ${exactSelected&&v.stock?'':'disabled'}></label><p>${t('showroom.selected')} <span data-showroom-total>${exactSelected?money(v.priceNowKes):t('showroom.chooseOption')}</span></p><button class="primary block" data-act="add" data-id="${p.id}" ${exactSelected&&v.stock?'':'disabled'}>${t('shop.add')}</button><div class="showroom-secondary-actions"><button data-act="compareProduct" data-id="${p.id}">${icon('grid',16)}${t('showroom.compare')}</button><button data-act="reviews" data-id="${p.id}">${icon('user',16)}${t('ui.extra0')}</button></div></div></section><section class="showroom-videos">${media.filter(m=>m.type==='video').map(m=>`<article><h3>${esc(m.title)}</h3><video controls preload="none" src="${esc(m.url)}"></video></article>`).join('')}${media.filter(m=>m.type==='youtube').map(m=>{const url=new URL(m.url);const id=url.hostname==='youtu.be'?url.pathname.slice(1):url.searchParams.get('v')||url.pathname.split('/').pop();return /^[A-Za-z0-9_-]{11}$/.test(id||'')?`<article><h3>${esc(m.title)}</h3><iframe loading="lazy" src="https://www.youtube-nocookie.com/embed/${id}" title="${esc(m.title)}" allow="fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>`:'';}).join('')}${media.filter(m=>m.type==='guide').map(m=>`<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a>`).join('')}</section>${related.length?`<h2>${t('showroom.related')}</h2><div class="grid">${related.map(p=>productCard(p)).join('')}</div>`:''}</div>`;
 }
 let comparisonIds=[];
@@ -1257,10 +1270,10 @@ async function compareView(ids){
  return `<section class="box"><h1>${t('showroom.compare')}</h1><label>${t('showroom.addComparison')}<select data-compare-select><option value="">${t('showroom.choose')}</option>${state.products.filter(p=>!chosen.includes(p.id)).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label><div class="showroom-comparison">${products.map(p=>{const c=records.find(r=>r.product_id===p.id)?.content||{};const fields=c.translations?.[lang]||{};return `<article><h2>${esc(p.name)}</h2>${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy">`:''}${p.variants.map(v=>{const d=c.variantDetails?.[v.id]||{};const rate=d.volumeMl?`${money(v.priceNowKes/(d.volumeMl/1000))}/L`:d.weightGrams?`${money(v.priceNowKes/(d.weightGrams/1000))}/kg`:'';return `<section><b>${esc(v.label)}</b><p>${money(v.priceNowKes)} · ${v.stock}</p><p>${esc(rate)}</p>${['fragrance','formulation','packaging'].filter(k=>d[k]).map(k=>`<p>${t('showroom.'+k)}: ${esc(d[k])}</p>`).join('')}</section>`;}).join('')}${rows.map(key=>`<section><h3>${t('showroom.'+key)}</h3><p>${esc(fields[key]||(key==='overview'?p.description:t('showroom.notProvided')))}</p></section>`).join('')}<a href="#/product?id=${p.id}">${t('showroom.details')}</a></article>`;}).join('')}</div><a href="#/shop">${t('nav.shop')}</a></section>`;
 }
 document.addEventListener('change',e=>{if(e.target.matches('[data-compare-select]')&&e.target.value){comparisonIds.push(+e.target.value);location.hash=`#/compare?ids=${comparisonIds.slice(-4).join(',')}`;}});
-async function merchandiserView(){const {records}=await api('GET','/api/showroom');const purposes=[...new Set(records.flatMap(r=>r.content.purposes||[]))];return `<section class="box showroom-assistant"><span class="chip">CHARM</span><h1>${t('showroom.assistant')}</h1><p>${t('showroom.guidance')}</p><form class="form" data-form="merchandiser"><label>${t('showroom.purpose')}<select name="purpose"><option value="">${t('shop.all')}</option>${purposes.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label><label>${t('showroom.budget')}<input name="budget" type="number" min="0" step="1"></label><label>${t('showroom.fragrance')}<input name="fragrance" maxlength="200"></label><button class="primary">${t('showroom.find')}</button></form><div data-merchandiser-results aria-live="polite"></div></section>`;}
+async function merchandiserView(){const {records}=await api('GET','/api/showroom');const purposes=[...new Set(records.flatMap(r=>r.content.purposes||[]))];return `<section class="box showroom-assistant"><span class="chip">SOKOGO</span><h1>${t('showroom.assistant')}</h1><p>${t('showroom.guidance')}</p><form class="form" data-form="merchandiser"><label>${t('showroom.purpose')}<select name="purpose"><option value="">${t('loyalty.allProducts')}</option>${purposes.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label><label>${t('showroom.budget')}<input name="budget" type="number" min="0" step="1"></label><label>${t('showroom.fragrance')}<input name="fragrance" maxlength="200"></label><button class="primary">${t('showroom.find')}</button></form><div data-merchandiser-results aria-live="polite"></div></section>`;}
 async function adminShowroom(){
  const [{products},{records}]=await Promise.all([api('GET','/api/admin/products'),api('GET','/api/admin/showrooms')]);
- return `<section class="showroom-admin"><header class="showroom-admin-hero"><div><p class="eyebrow">${icon('sparkle',16)} CHARM STUDIO</p><h2>${t('admin.tab.showroom')}</h2><p>${t('showroom.studioIntro')}</p></div><span class="showroom-studio-count">${products.length} ${t('showroom.products')}</span></header><div class="showroom-admin-toolbar"><label>${icon('search',18)}<input data-showroom-search type="search" placeholder="${t('showroom.search')}" aria-label="${t('showroom.search')}"></label><a class="text-link" href="#/shop">${t('admin.viewStore')}${icon('arrowRight',16)}</a></div><div class="showroom-admin-grid">${products.map(p=>{const record=records.find(r=>r.product_id===p.id);return `<article class="showroom-admin-card" data-showroom-card data-name="${esc(p.name.toLowerCase())}"><div class="showroom-admin-card-art">${p.imageUrl||p.variants.find(v=>v.imageUrl)?.imageUrl?`<img src="${esc(p.imageUrl||p.variants.find(v=>v.imageUrl).imageUrl)}" alt="${esc(p.name)}" loading="lazy">`:icon(productIcon(p),44)}<span class="badge ${record?.published?'ok':'off'}">${t(record?.published?'showroom.published':'showroom.draft')}</span></div><div class="showroom-admin-card-body"><span class="cat">${t('cat.'+p.category)}</span><h3>${esc(p.name)}</h3><p class="muted">${p.variants.length} ${t('showroom.variantsCount')}</p><div class="row"><button class="primary" data-act="editShowroom" data-id="${p.id}">${icon('settings',16)}${t('showroom.edit')}</button><a class="btn" href="#/product?id=${p.id}">${icon('eye',17)}${t('showroom.details')}</a></div></div></article>`;}).join('')}</div><p data-showroom-search-empty hidden>${t('shop.empty')}</p><div id="showroom-editor"></div></section>`;
+ return `<section class="showroom-admin"><header class="showroom-admin-hero"><div><p class="eyebrow">${icon('sparkle',16)} SOKOGO STUDIO</p><h2>${t('admin.tab.showroom')}</h2><p>${t('showroom.studioIntro')}</p></div><span class="showroom-studio-count">${products.length} ${t('showroom.products')}</span></header><div class="showroom-admin-toolbar"><label>${icon('search',18)}<input data-showroom-search type="search" placeholder="${t('showroom.search')}" aria-label="${t('showroom.search')}"></label><a class="text-link" href="#/shop">${t('admin.viewStore')}${icon('arrowRight',16)}</a></div><div class="showroom-admin-grid">${products.map(p=>{const record=records.find(r=>r.product_id===p.id);return `<article class="showroom-admin-card" data-showroom-card data-name="${esc(p.name.toLowerCase())}"><div class="showroom-admin-card-art">${p.imageUrl||p.variants.find(v=>v.imageUrl)?.imageUrl?`<img src="${esc(p.imageUrl||p.variants.find(v=>v.imageUrl).imageUrl)}" alt="${esc(p.name)}" loading="lazy">`:icon(productIcon(p),44)}<span class="badge ${record?.published?'ok':'off'}">${t(record?.published?'showroom.published':'showroom.draft')}</span></div><div class="showroom-admin-card-body"><span class="cat">${t('cat.'+p.category)}</span><h3>${esc(p.name)}</h3><p class="muted">${p.variants.length} ${t('showroom.variantsCount')}</p><div class="row"><button class="primary" data-act="editShowroom" data-id="${p.id}">${icon('settings',16)}${t('showroom.edit')}</button><a class="btn" href="#/product?id=${p.id}">${icon('eye',17)}${t('showroom.details')}</a></div></div></article>`;}).join('')}</div><p data-showroom-search-empty hidden>${t('shop.empty')}</p><div id="showroom-editor"></div></section>`;
 }
 
 // ---------- actions ----------
@@ -1318,7 +1331,7 @@ const ACTIONS = {
   },
   async share(_, el) {
     const url = el.dataset.text;
-    if (navigator.share) { try { await navigator.share({ url, title: 'Charm' }); } catch {} }
+    if (navigator.share) { try { await navigator.share({ url, title: BRAND_NAME }); } catch {} }
     else navigator.clipboard?.writeText(url).then(() => toast(t('acc.copied') + ' ✓'), () => toast(url));
   },
   async promo(id, el) {
@@ -1841,7 +1854,7 @@ document.addEventListener('submit', e => {
 });
 document.getElementById('lang').addEventListener('change', e => {
   const next = e.target.value;
-  lang = next; hasSavedLanguage = true; localStorage.setItem('charm_lang', lang);
+  lang = next; hasSavedLanguage = true; localStorage.setItem('sokogo_lang', lang);
   if (state.user) api('PATCH', '/api/me', { lang }).catch(error => console.error('Unable to save language preference:', error));
   // Render from the in-memory locale immediately. If this is a cold locale,
   // the English fallback paints first and the translated copy replaces it when ready.
@@ -1982,7 +1995,7 @@ window.addEventListener('hashchange', () => {
   state.meLoaded = true;
   if (!hasSavedLanguage && ['en', 'sw', 'zh'].includes(state.user?.lang) && state.user.lang !== lang) {
     lang = state.user.lang;
-    localStorage.setItem('charm_lang', lang);
+    localStorage.setItem('sokogo_lang', lang);
     hasSavedLanguage = true;
     await loadLang(lang);
   }

@@ -7,7 +7,7 @@ async function forward(request: NextRequest, context: {params: Promise<{path:str
   const origin=request.headers.get('origin');
   if(request.headers.get('sec-fetch-site')==='cross-site'||(origin&&origin!==request.nextUrl.origin))return NextResponse.json({error:'forbidden'},{status:403});
  }
- const base=process.env.CHARM_LEGACY_ORIGIN;if(!base)return NextResponse.json({error:'service_unavailable'},{status:503});
+ const base=process.env.SOKOGO_LEGACY_ORIGIN || process.env.CHARM_LEGACY_ORIGIN;if(!base)return NextResponse.json({error:'service_unavailable'},{status:503});
  const target=new URL(`/api/${route}${request.nextUrl.search}`,base);
  const headers=new Headers({'origin':target.origin,'content-type':'application/json'});
  const cookie=request.headers.get('cookie');if(cookie)headers.set('cookie',cookie);

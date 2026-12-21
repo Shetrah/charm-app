@@ -63,7 +63,7 @@ async function awardRegistration(db, userId) {
   if (!user || user.role !== 'customer' || user.loyalty_suspended) return;
   const expiry = cfg.points_expire_days ? addDays(cfg.points_expire_days) : null;
   await addEntry(db, { userId, points: cfg.registration_points, type: 'registration', description: 'Welcome points', key: `registration:${userId}`, expiresAt: expiry });
-  if (cfg.registration_points > 0) await notify(db, userId, 'points', 'Welcome points', 'Points have been added to your Charm wallet.');
+  if (cfg.registration_points > 0) await notify(db, userId, 'points', 'Welcome points', 'Points have been added to your Sokogo wallet.');
   const rules = await db.prepare(`SELECT * FROM loyalty_rules WHERE active=1 AND event_type='registration'
     AND (starts_at IS NULL OR starts_at<=CURRENT_TIMESTAMP) AND (ends_at IS NULL OR ends_at>CURRENT_TIMESTAMP)`).all();
   for (const rule of rules) {
@@ -149,7 +149,7 @@ async function awardOrder(db, orderId) {
       }
     }
   }
-  if (points > 0) await notify(db, buyer.id, 'points', 'Points earned', 'Your order has added points to your Charm wallet.');
+  if (points > 0) await notify(db, buyer.id, 'points', 'Points earned', 'Your order has added points to your Sokogo wallet.');
 }
 
 async function expirePoints(db, userId) {

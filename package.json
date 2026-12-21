@@ -1,8 +1,8 @@
 {
-  "name": "charm-shop-referral",
+  "name": "sokogo-marketplace",
   "version": "2.0.0",
   "private": true,
-  "description": "Charm commerce and referral rewards",
+  "description": "Sokogo marketplace with referral rewards",
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "test": "node --test test/*.test.js",

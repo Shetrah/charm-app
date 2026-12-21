@@ -1,5 +1,5 @@
 {
-  "name": "@charm/storefront",
+  "name": "@sokogo/storefront",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -12,7 +12,7 @@
     "next": "16.5.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "@charm/contracts": "workspace:*"
+    "@sokogo/contracts": "workspace:*"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

@@ -1,10 +1,10 @@
 import Shop from './shop';
-import type { Catalog } from '@charm/contracts';
-import { variantImage } from '@charm/contracts';
+import type { Catalog } from '@sokogo/contracts';
+import { variantImage } from '@sokogo/contracts';
 export const dynamic = 'force-dynamic';
 export default async function CatalogPage() {
- const origin = process.env.CHARM_LEGACY_ORIGIN;
- if (!origin) return <section><h1>Catalog connection required</h1><p>Configure CHARM_LEGACY_ORIGIN on this server to connect to the existing Charm API.</p></section>;
+ const origin = process.env.SOKOGO_LEGACY_ORIGIN || process.env.CHARM_LEGACY_ORIGIN;
+ if (!origin) return <section><h1>Catalog connection required</h1><p>Configure SOKOGO_LEGACY_ORIGIN on this server to connect to the marketplace API.</p></section>;
  let catalog: Catalog;
  try {
   const response = await fetch(new URL('/api/products?lang=en',origin),{cache:'no-store',signal:AbortSignal.timeout(10000)});
