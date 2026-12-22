@@ -14,7 +14,7 @@ function express(){
   res.clearCookie=(k,o)=>res.cookie(k,'',{...o,maxAge:0});
   res.sendFile=file=>{try{const b=fs.readFileSync(file);res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(b);}catch{res.status(404).json({error:'not_found'});}};
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Cache-Control','no-store');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self'; media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   try{
    if(!['GET','HEAD','OPTIONS'].includes(req.method)){
     if(req.headers['sec-fetch-site']==='cross-site')return res.status(403).json({error:'forbidden'});

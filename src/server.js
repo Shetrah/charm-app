@@ -1044,11 +1044,39 @@ async function createApp() {
       if (!Number.isInteger(variant.priceKes) || variant.priceKes < 1 ||
           !Number.isInteger(variant.stock) || variant.stock < 0) throw new RuleError('invalid_input');
     }
-    checkDb(await db.rpc('admin_update_product', {
-      p_admin_id: req.user.id,
-      p_product_id: id,
-      p_update: body,
-    }));
+    const productUpdate = {};
+    if (body.active !== undefined) productUpdate.active = body.active ? 1 : 0;
+    if (body.imageUrl !== undefined) productUpdate.image_url = body.imageUrl;
+    if (body.category !== undefined) productUpdate.category = body.category;
+    if (body.names) {
+      productUpdate.name_en = body.names.en;
+      productUpdate.name_sw = body.names.sw;
+      productUpdate.name_zh = body.names.zh;
+    }
+    if (body.name !== undefined) productUpdate.name_en = body.name;
+    if (body.descriptions) {
+      productUpdate.desc_en = body.descriptions.en;
+      productUpdate.desc_sw = body.descriptions.sw;
+      productUpdate.desc_zh = body.descriptions.zh;
+    }
+    if (body.description !== undefined) productUpdate.desc_en = body.description;
+    if (Object.keys(productUpdate).length) {
+      const updated = checkDb(await db.from('products').update(productUpdate).eq('id', id).select('id').maybeSingle());
+      if (!updated) throw new RuleError('not_found');
+    }
+    for (const variant of body.variants || []) {
+      if (!Number.isSafeInteger(variant.id)) throw new RuleError('invalid_input');
+      const variantUpdate = {
+        price_kes: variant.priceKes,
+        stock: variant.stock,
+      };
+      if (variant.groupName !== undefined) variantUpdate.group_name = variant.groupName.trim();
+      if (variant.label !== undefined) variantUpdate.label_en = variant.label;
+      const updated = checkDb(await db.from('variants').update(variantUpdate)
+        .eq('id', variant.id).eq('product_id', id).select('id').maybeSingle());
+      if (!updated) throw new RuleError('not_found');
+    }
+    await audit(req.user.id, 'product_update', { id, ...body });
     res.json({ ok: true });
   }));
 
@@ -1067,11 +1095,9 @@ async function createApp() {
     if (!product) throw new RuleError('invalid_image');
     const imageUrl = await storage.saveProductImage(db, { image, contentType: type, extension: extensions[type] });
     try {
-      checkDb(await db.rpc('admin_update_product', {
-        p_admin_id: req.user.id,
-        p_product_id: id,
-        p_update: { imageUrl },
-      }));
+      const updated = checkDb(await db.from('products').update({ image_url: imageUrl }).eq('id', id).select('id').maybeSingle());
+      if (!updated) throw new RuleError('not_found');
+      await audit(req.user.id, 'product_image_update', { id, imageUrl });
     } catch (error) {
       try { await storage.removeProductImage(db, imageUrl); }
       catch (cleanupError) { console.error('Unable to remove unreferenced product image', cleanupError); }
@@ -1315,12 +1341,10 @@ async function createApp() {
     if (!variant) throw new RuleError('not_found');
     const imageUrl = await storage.saveProductImage(db, { image, contentType: type, extension: extensions[type] });
     try {
-      checkDb(await db.rpc('admin_update_variant_image', {
-        p_admin_id: req.user.id,
-        p_product_id: productId,
-        p_variant_id: variantId,
-        p_image_url: imageUrl,
-      }));
+      const updated = checkDb(await db.from('variants').update({ image_url: imageUrl })
+        .eq('id', variantId).eq('product_id', productId).select('id').maybeSingle());
+      if (!updated) throw new RuleError('not_found');
+      await audit(req.user.id, 'variant_image_update', { productId, variantId, imageUrl });
     } catch (error) {
       try { await storage.removeProductImage(db, imageUrl); }
       catch (cleanupError) { console.error('Unable to remove unreferenced variant image', cleanupError); }

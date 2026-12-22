@@ -4,6 +4,14 @@
     "slug": "sokogo-marketplace",
     "scheme": "sokogo",
     "version": "0.1.0",
+    "android": {
+      "package": "com.sokogo.marketplace",
+      "versionCode": 1
+    },
+    "ios": {
+      "bundleIdentifier": "com.sokogo.marketplace",
+      "buildNumber": "1.0.0"
+    },
     "orientation": "portrait",
     "plugins": [
       "expo-router",
